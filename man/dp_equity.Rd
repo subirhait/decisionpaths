@@ -2,18 +2,68 @@
 % Please edit documentation in R/dp_equity.R
 \name{dp_equity}
 \alias{dp_equity}
-\title{Compare path descriptors across groups}
+\title{Compare Decision-Path Descriptors Across Groups}
 \usage{
-dp_equity(x, group)
+dp_equity(x, group = NULL, ref = NULL, gaps = c("skip", "break"))
 }
 \arguments{
-\item{x}{A decision_path object}
+\item{x}{A \code{decision_path} object from \code{\link{dp_build}}.}
 
-\item{group}{Grouping variable name as a character string}
+\item{group}{Character string naming the grouping variable. Defaults to
+the group variable supplied to \code{\link{dp_build}}.}
+
+\item{ref}{Optional reference level. Defaults to the first group level
+(the first factor level, or the first value in sorted order).}
+
+\item{gaps}{How missing scheduled waves are handled in switching rates:
+\code{"skip"} (default) or \code{"break"}. See \code{\link{dp_describe}}.}
 }
 \value{
-A tibble of grouped summaries
+A list of class \code{dp_equity} with components:
+\describe{
+\item{summary}{Tibble with one row per group: number of units
+(\code{n}, the denominator); counts \code{n_assigned},
+\code{n_never}, and \code{n_unknown}; \code{prop_ever_lower},
+\code{prop_ever_upper}, and \code{prop_ever_known}; mean dosage,
+switching rate, onset, and duration; the DRI; and chance-corrected
+persistence (see \code{\link{dp_dri}}).}
+\item{smd_table}{Tibble of comparisons with the reference group: metric,
+group and reference means, difference, and SMD.}
+\item{ref_level}{The reference level used.}
+\item{group_var}{The grouping variable name.}
+}
 }
 \description{
-Produces simple subgroup summaries for key decision-path descriptors.
+Summarizes decision exposure and stability by group and compares each
+group with a reference group using standardized mean differences (SMDs).
+}
+\details{
+The SMD for a metric is the difference in group means divided by the
+square root of the average of the two group variances. Onset is averaged
+only over units with an observed decision = 1 (Date onsets are compared in
+days).
+
+\strong{Ever assigned.} Each unit is \code{assigned} (an observed
+decision = 1), \code{never} (all scheduled waves observed, all 0), or
+\code{unknown} (no observed 1 but at least one missing wave; see
+\code{\link{dp_describe}}). A unit with missing waves cannot be counted as
+never assigned. Over the scheduled audit window, the share of the group
+ever assigned therefore lies between \code{prop_ever_lower} (all unknown
+units never assigned) and \code{prop_ever_upper} (all unknown units
+assigned). \code{prop_ever_known} is the share among units whose status is
+known; it equals the group share only if status is missing at random.
+}
+\examples{
+dat <- data.frame(
+  id       = rep(1:6, each = 3),
+  time     = rep(1:3, times = 6),
+  decision = c(0, 1, 1,  1, 1, 0,  0, 0, 0,
+               1, 1, 1,  0, 1, 0,  1, 0, 1),
+  ses      = rep(c("Low", "High"), each = 9)
+)
+dp <- dp_build(dat, id, time, decision, group = ses)
+eq <- dp_equity(dp, group = "ses", ref = "Low")
+eq$summary
+eq$smd_table
+
 }

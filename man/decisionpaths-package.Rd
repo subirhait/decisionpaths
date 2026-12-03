@@ -4,20 +4,33 @@
 \name{decisionpaths-package}
 \alias{decisionpaths}
 \alias{decisionpaths-package}
-\title{decisionpaths: Construct and audit longitudinal decision paths}
+\title{decisionpaths: Audit treatment initiation, persistence, and interruption}
 \description{
-Tools for constructing and auditing decision paths from panel data.
+Describes who receives a treatment, when they start, how persistently
+they stay on it, and how these patterns differ across patient groups,
+from person-period data with incomplete follow-up. Start with
+\code{\link{dp_from_episodes}} (start-stop treatment records) or
+\code{\link{dp_build}} (person-period data), then
+\code{\link{dp_audit}} or the individual functions:
+\code{\link{dp_describe}}, \code{\link{dp_initiation}},
+\code{\link{dp_dri}}, \code{\link{dp_entropy}}, and
+\code{\link{dp_equity}}.
 }
 \seealso{
 Useful links:
 \itemize{
-  \item \url{https://github.com/causalfragility-lab/decisionpaths}
-  \item Report bugs at \url{https://github.com/causalfragility-lab/decisionpaths/issues}
+  \item \url{https://github.com/subirhait/decisionpaths}
+  \item Report bugs at \url{https://github.com/subirhait/decisionpaths/issues}
 }
 
 }
 \author{
 \strong{Maintainer}: Subir Hait \email{haitsubi@msu.edu} (\href{https://orcid.org/0009-0004-9871-9677}{ORCID})
+
+Authors:
+\itemize{
+  \item Subir Hait \email{haitsubi@msu.edu} (\href{https://orcid.org/0009-0004-9871-9677}{ORCID})
+}
 
 }
 \keyword{internal}

@@ -3,9 +3,7 @@
 # All non-ASCII characters written as \uxxxx escapes
 # Global variable bindings declared to satisfy R CMD check
 
-utils::globalVariables(c(
-  "prev", "value", "dri", "smd", "metric", "comparison"
-))
+utils::globalVariables(c("value", "smd", "metric", "comparison"))
 
 
 # ── Shared helpers ────────────────────────────────────────────────────────────
@@ -68,16 +66,18 @@ plot.decision_path <- function(x, type = "heatmap", sample_n = 50L, ...) {
     ggplot2::ggplot(
       pd,
       ggplot2::aes(
-        x    = factor(pd[[t_var]]),
-        y    = factor(pd[[id_var]]),
-        fill = factor(pd[[d_var]])
+        x    = factor(.data[[t_var]]),
+        y    = factor(.data[[id_var]]),
+        fill = factor(.data[[d_var]])
       )
     ) +
       ggplot2::geom_tile(color = "white", linewidth = 0.3) +
       ggplot2::scale_fill_manual(
-        values = c("0" = "#D9E8F5", "1" = "#2166AC"),
-        labels = x$decision_labels,
-        name   = "Decision"
+        values   = c("0" = "#D9E8F5", "1" = "#2166AC"),
+        breaks   = c("0", "1"),
+        labels   = x$decision_labels,
+        na.value = "grey85",
+        name     = "Decision"
       ) +
       ggplot2::labs(
         title    = "Decision Paths \u2014 Heatmap",
@@ -95,9 +95,9 @@ plot.decision_path <- function(x, type = "heatmap", sample_n = 50L, ...) {
     ggplot2::ggplot(
       pd,
       ggplot2::aes(
-        x     = pd[[t_var]],
-        y     = pd[[d_var]],
-        group = factor(pd[[id_var]])
+        x     = .data[[t_var]],
+        y     = .data[[d_var]],
+        group = factor(.data[[id_var]])
       )
     ) +
       ggplot2::geom_line(alpha = 0.15, color = "#2166AC") +
@@ -153,8 +153,10 @@ plot.dp_describe <- function(x,
     )
   }
 
-  grp_var <- attr(x, "group_var")
-  if (is.null(grp_var) && "group" %in% names(unit)) grp_var <- "group"
+  grp_var <- if ("group" %in% names(unit) && !all(is.na(unit$group))) "group" else NULL
+  unit <- tibble::as_tibble(unclass(unit))
+  if (!is.null(grp_var)) unit <- unit[!is.na(unit$group), ]
+  fill_lab <- attr(x, "group_var") %||% "group"
 
   metrics <- intersect(metrics, names(unit))
   if (length(metrics) == 0L) {
@@ -173,13 +175,13 @@ plot.dp_describe <- function(x,
   if (!is.null(grp_var) && grp_var %in% names(plot_data)) {
     ggplot2::ggplot(
       plot_data,
-      ggplot2::aes(x = value, fill = plot_data[[grp_var]])
+      ggplot2::aes(x = value, fill = factor(.data[[grp_var]]))
     ) +
       ggplot2::geom_density(alpha = 0.5, color = NA) +
       ggplot2::facet_wrap(~metric, scales = "free") +
       ggplot2::labs(
         title = "Path Descriptor Distributions by Group",
-        x = NULL, y = "Density", fill = grp_var
+        x = NULL, y = "Density", fill = fill_lab
       ) +
       ggplot2::scale_fill_brewer(palette = "Set2") +
       .dp_theme()
@@ -217,14 +219,18 @@ plot.dp_dri <- function(x, ...) {
   grp_var  <- x$group_var
 
   subtitle <- paste0(
-    "Overall DRI = ", round(x$DRI, 3),
+    "DRI = ", round(x$DRI, 3),
+    "  |  Persistence = ", round(x$persistence, 3),
     "  |  Mean switching rate = ", round(x$mean_switching_rate, 3)
   )
 
-  if (!is.null(grp_var) && !is.na(grp_var) && grp_var %in% names(unit_tbl)) {
+  unit_tbl <- unit_tbl[!is.na(unit_tbl$switching_rate), ]
+
+  if (!is.null(grp_var) && !all(is.na(unit_tbl$group))) {
+    unit_tbl <- unit_tbl[!is.na(unit_tbl$group), ]
     ggplot2::ggplot(
       unit_tbl,
-      ggplot2::aes(x = unit_tbl$switching_rate, fill = unit_tbl[[grp_var]])
+      ggplot2::aes(x = .data$switching_rate, fill = factor(.data$group))
     ) +
       ggplot2::geom_density(alpha = 0.5, color = NA) +
       ggplot2::geom_vline(
@@ -241,7 +247,7 @@ plot.dp_dri <- function(x, ...) {
       ggplot2::scale_fill_brewer(palette = "Set2") +
       .dp_theme()
   } else {
-    ggplot2::ggplot(unit_tbl, ggplot2::aes(x = unit_tbl$switching_rate)) +
+    ggplot2::ggplot(unit_tbl, ggplot2::aes(x = .data$switching_rate)) +
       ggplot2::geom_histogram(
         bins = 20L, fill = "#4DAC26", color = "white", alpha = 0.9
       ) +
@@ -280,13 +286,13 @@ plot.dp_entropy <- function(x, top = 10L, ...) {
 
   ggplot2::ggplot(
     freq,
-    ggplot2::aes(x = freq$proportion, y = freq$path_string)
+    ggplot2::aes(x = .data$proportion, y = .data$path_string)
   ) +
     ggplot2::geom_col(fill = "#762A83", alpha = 0.85) +
     ggplot2::labs(
       title    = "Decision Path Frequency Distribution",
       subtitle = paste0(
-        "H* = ", round(x$entropy, 3),
+        "H = ", round(x$entropy, 3),
         " bits  |  Normalized = ", round(x$normalized_entropy, 3),
         "  |  Unique paths = ", x$n_unique_paths
       ),
@@ -312,18 +318,15 @@ plot.dp_entropy <- function(x, top = 10L, ...) {
 plot.dp_equity <- function(x, ...) {
   .require_ggplot2()
 
-  smd_data <- x$smd_table
-  smd_data <- smd_data[
-    smd_data$metric %in%
-      c("dosage", "switching_rate", "onset", "duration", "dri"), ]
+  smd_data <- x$smd_table[!is.na(x$smd_table$smd), ]
 
   ggplot2::ggplot(
     smd_data,
     ggplot2::aes(
-      x     = smd_data$smd,
-      y     = smd_data$metric,
-      color = smd_data$comparison,
-      shape = smd_data$comparison
+      x     = .data$smd,
+      y     = .data$metric,
+      color = .data$comparison,
+      shape = .data$comparison
     )
   ) +
     ggplot2::geom_point(size = 3.5) +
@@ -335,7 +338,7 @@ plot.dp_equity <- function(x, ...) {
       linetype = "dotted", color = "#D73027", alpha = 0.6
     ) +
     ggplot2::labs(
-      title    = "Equity Diagnostics \u2014 Standardized Mean Differences",
+      title    = "Equity: Standardized Mean Differences",
       subtitle = paste0(
         "Reference group: ", x$ref_level,
         "  |  Dotted lines = SMD \u00b10.2"
@@ -365,25 +368,18 @@ plot.dp_audit <- function(x, ...) {
 
   p1 <- plot(x$dri)
 
-  prev_data <- x$classification$signals$prevalence_by_wave
+  prev_data <- x$prevalence
   t_col     <- names(prev_data)[1L]
 
   p2 <- ggplot2::ggplot(
     prev_data,
-    ggplot2::aes(
-      x = prev_data[[t_col]],
-      y = prev_data[["prev"]]
-    )
+    ggplot2::aes(x = .data[[t_col]], y = .data$prevalence)
   ) +
     ggplot2::geom_line(color = "#2166AC", linewidth = 1) +
     ggplot2::geom_point(color = "#2166AC", size = 2.5) +
     ggplot2::scale_y_continuous(limits = c(0, 1)) +
     ggplot2::labs(
       title    = "Decision Prevalence Over Time",
-      subtitle = paste0(
-        x$classification$type, " \u2014 ",
-        x$classification$type_label
-      ),
       x = "Wave", y = "Proportion assigned"
     ) +
     .dp_theme()
@@ -400,8 +396,9 @@ plot.dp_audit <- function(x, ...) {
         patchwork::plot_annotation(
           title    = "Decision Infrastructure Audit",
           subtitle = paste0(
-            "H* = ", round(x$entropy$entropy, 3),
-            " bits  |  DRI = ", round(x$dri$DRI, 3)
+            "H = ", round(x$entropy$entropy, 3),
+            " bits  |  DRI = ", round(x$dri$DRI, 3),
+            "  |  Persistence = ", round(x$dri$persistence, 3)
           )
         )
     } else {
@@ -419,3 +416,6 @@ plot.dp_audit <- function(x, ...) {
     }
   }
 }
+
+
+`%||%` <- function(a, b) if (is.null(a)) b else a

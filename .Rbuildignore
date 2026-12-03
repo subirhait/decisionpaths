@@ -2,6 +2,11 @@
 ^\.Rproj\.user$
 ^LICENSE\.md$
 ^README\.Rmd$
-^README\.html$
 ^CRAN-SUBMISSION$
 ^cran-comments\.md$
+^paper$
+^Rplots\.pdf$
+^\.github$
+^.*\.tar\.gz$
+^changed_files$
+^check_logs$

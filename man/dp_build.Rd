@@ -11,7 +11,9 @@ dp_build(
   decision,
   outcome = NULL,
   group = NULL,
-  decision_labels = c("0", "1")
+  eligible = NULL,
+  decision_labels = c("0", "1"),
+  schedule = NULL
 )
 }
 \arguments{
@@ -19,27 +21,51 @@ dp_build(
 
 \item{id}{Unquoted name of the unit identifier column.}
 
-\item{time}{Unquoted name of the time/wave column (numeric or integer).}
+\item{time}{Unquoted name of the time/wave column (numeric, integer, or Date).
+Each unit may have at most one row per time point.}
 
-\item{decision}{Unquoted name of the binary decision column (0/1).}
+\item{decision}{Unquoted name of the binary decision column: 0/1 numeric,
+logical, or character/factor \code{"0"}/\code{"1"}. Missing values are
+allowed.}
 
 \item{outcome}{Optional. Unquoted name of the outcome column.}
 
 \item{group}{Optional. Unquoted name of a grouping column for equity analysis.}
 
-\item{decision_labels}{Character vector of length 2 labelling decision values
+\item{eligible}{Optional. Unquoted name of a logical (or 0/1) column that
+is \code{FALSE} when the unit is not at risk of the decision in that
+period: before study entry, after exit, death or loss to follow-up, or
+while ineligible for the treatment. Such periods are neither observed
+nor missing; they are left out of the unit's denominators, never count
+toward "never treated", and appear as \code{"."} in path strings.
+Scheduled periods with no row are treated as at risk but missing.}
+
+\item{decision_labels}{Character vector of length 2 labeling decision values
 0 and 1. Default \code{c("0", "1")}.}
+
+\item{schedule}{Optional vector of scheduled time points (the audit
+window). Defaults to all distinct time values in the data. Every observed
+time must be in the schedule.}
 }
 \value{
 An object of class \code{decision_path}, which is a list containing:
 \describe{
 \item{paths}{A tibble with one row per unit-wave (cleaned and sorted).}
-\item{path_strings}{A named character vector of decision sequences per unit.}
+\item{path_strings}{A named character vector of schedule-aligned decision
+sequences per unit (\code{"NA"} marks a missing wave).}
 \item{ids}{Unique unit identifiers.}
-\item{times}{Sorted unique time points.}
+\item{times}{Sorted unique observed time points.}
+\item{schedule}{Sorted scheduled time points.}
 \item{n_units}{Number of units.}
-\item{n_waves}{Maximum number of observed waves.}
-\item{balanced}{Logical: TRUE if all units have the same number of waves.}
+\item{n_waves}{Number of scheduled waves.}
+\item{balanced}{Logical: TRUE if every unit has a row at every scheduled
+wave.}
+\item{complete}{Logical: TRUE if every unit has an observed (non-missing)
+decision at every scheduled wave.}
+\item{n_missing}{Number of at-risk unit-waves without an observed
+decision.}
+\item{n_ineligible}{Number of unit-waves marked not at risk.}
+\item{eligible_var}{Character or NULL name of the eligibility column.}
 \item{has_outcome}{Logical: TRUE if outcome was supplied.}
 \item{has_group}{Logical: TRUE if group was supplied.}
 \item{id_var}{Character name of the id column.}
@@ -54,6 +80,18 @@ An object of class \code{decision_path}, which is a list containing:
 Converts a longitudinal (panel) data frame into a \code{decision_path}
 object, the core data structure used by all other functions in the package.
 Supports unbalanced panels and optional outcome and group variables.
+}
+\details{
+Every unit is placed on a common \emph{schedule} of waves (by default, all
+time points observed in the data). A scheduled wave is \emph{missing} for a
+unit when the unit has no row at that time or its decision is \code{NA}.
+Path strings are aligned to the schedule, with \code{"NA"} marking missing
+waves and \code{"."} marking waves where the unit was not at risk, so a unit seen at waves 1 and 2 and a unit seen at waves 1 and 4 get
+different paths (\code{"0-1-NA-NA"} and \code{"0-NA-NA-1"}).
+
+The decision column may be numeric (0/1), integer, logical, or
+character/factor with values \code{"0"} and \code{"1"}. It is stored as
+integer 0/1.
 }
 \examples{
 dat <- data.frame(

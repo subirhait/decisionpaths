@@ -134,8 +134,21 @@ test_that("dp_build detects balanced panels correctly", {
   )
   expect_message(
     dp_unbal <- dp_build(dat_unbalanced, id, time, decision),
-    regexp = "Unbalanced"
+    regexp = "lack an observed decision"
   )
   expect_false(dp_unbal$balanced)
   expect_equal(dp_unbal$n_waves, 3L)
+})
+
+test_that("dp_build rejects duplicated id-time rows and missing ids", {
+  dat <- data.frame(id = c(1, 1), time = c(1, 1), decision = c(0, 1))
+  expect_error(dp_build(dat, id, time, decision), "duplicated")
+  dat2 <- data.frame(id = c(1, NA), time = c(1, 2), decision = c(0, 1))
+  expect_error(dp_build(dat2, id, time, decision), "missing")
+})
+
+test_that("print.decision_path reports counts", {
+  dp <- dp_build(make_panel(), id, time, decision, group = ses)
+  expect_output(print(dp), NA)
+  expect_message(print(dp), "6")
 })

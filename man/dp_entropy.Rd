@@ -13,13 +13,18 @@ dp_entropy(x, by = NULL, mutual_info = FALSE)
 entropy. Defaults to \code{x$group_var}.}
 
 \item{mutual_info}{Logical. Compute mutual information between path and
-group? Default \code{FALSE}.}
+group? Default \code{FALSE}. The plug-in estimate is biased upward when
+there are many distinct paths per unit, so treat small values with care.}
 }
 \value{
 An object of class \code{dp_entropy}, a named list with:
 \describe{
-\item{entropy}{Shannon entropy H in bits.}
-\item{normalized_entropy}{H divided by log2(number of unique paths).}
+\item{entropy}{Plug-in Shannon entropy H in bits.}
+\item{entropy_mm}{Miller-Madow bias-corrected entropy in bits.}
+\item{normalized_entropy}{H divided by log2(number of unique paths): an
+evenness index (1 = observed paths equally common), not entropy
+relative to all possible paths.}
+\item{n_units}{Number of units.}
 \item{path_frequencies}{Tibble of path strings, counts, and proportions.}
 \item{n_unique_paths}{Number of unique decision paths observed.}
 \item{by_group}{By-group entropy tibble (NULL if no group variable).}
@@ -28,8 +33,17 @@ An object of class \code{dp_entropy}, a named list with:
 }
 }
 \description{
-Computes Shannon entropy (H) of the decision-path distribution, grounded
-in information theory (Shannon, 1948). Entropy is measured in bits.
+Computes Shannon entropy (H) of the distribution of whole decision paths
+across units (Shannon, 1948). Entropy is measured in bits.
+}
+\details{
+The plug-in estimate is biased downward when the number of units is small
+relative to the number of possible paths (\eqn{2^T} for \eqn{T} waves).
+The Miller-Madow correction, \eqn{H + (K - 1) / (2 N \ln 2)} with
+\eqn{K} observed distinct paths and \eqn{N} units, is reported alongside
+it. Paths are aligned to the schedule, with \code{NA} marking missing
+waves, so units with different missing-wave patterns count as different
+paths.
 }
 \examples{
 dat <- data.frame(
@@ -43,6 +57,11 @@ print(ent)
 
 }
 \references{
+Miller, G. A. (1955). Note on the bias of information estimates. In
+H. Quastler (Ed.), \emph{Information theory in psychology: Problems and
+methods} (pp. 95--100). Free Press.
+
 Shannon, C. E. (1948). A mathematical theory of communication.
 \emph{Bell System Technical Journal}, 27(3), 379--423.
+\doi{10.1002/j.1538-7305.1948.tb01338.x}
 }

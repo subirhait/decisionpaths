@@ -1,26 +1,55 @@
 #' Describe Decision Paths
 #'
 #' Computes per-unit path descriptors from a \code{decision_path} object,
-#' including dosage, switching rate, onset wave, duration, and longest run.
-#' Returns a flat tibble — one row per unit — so that all descriptors are
+#' including dosage, switching rate, onset, duration, and longest run.
+#' Returns a flat tibble with one row per unit, so that all descriptors are
 #' directly accessible as columns (e.g. \code{desc$dosage}).
 #'
+#' Descriptors are computed on the unit's schedule-aligned path (see
+#' \code{\link{dp_build}}). A scheduled wave is missing when the unit has no
+#' row at that time or its decision is \code{NA}. The \code{gaps} argument sets
+#' how missing waves enter the switching rate and the longest run:
+#' \code{"skip"} treats the observed decisions as consecutive, so
+#' \code{1-NA-1} is one run of length 2; \code{"break"} uses only transitions
+#' between adjacent scheduled waves that are both observed, so \code{1-NA-1}
+#' has no observed transition and two runs of length 1.
+#'
+#' Whether a unit was ever assigned is classified as \code{"assigned"} (at
+#' least one observed decision = 1), \code{"never"} (every at-risk wave
+#' observed and all decisions 0), or \code{"unknown"} (no observed 1 but at
+#' least one missing at-risk wave). Waves where the unit was not at risk
+#' (see \code{eligible} in \code{\link{dp_build}}) do not make a unit
+#' unknown.
+#'
 #' @param x A \code{decision_path} object from \code{\link{dp_build}}.
-#' @param by Optional character string naming a group variable for stratified
-#'   summaries. Defaults to \code{x$group_var} if set in \code{\link{dp_build}}.
+#' @param by Optional character string naming a group variable. Defaults to
+#'   \code{x$group_var} if set in \code{\link{dp_build}}. The unit's group
+#'   value is stored in the \code{group} column.
+#' @param gaps How missing scheduled waves are handled: \code{"skip"}
+#'   (default) or \code{"break"}. See Details.
 #'
 #' @return A tibble of class \code{dp_describe} with one row per unit and
 #'   columns:
 #' \describe{
 #'   \item{id}{Unit identifier (column name matches original data).}
-#'   \item{n_periods}{Number of observed waves for this unit.}
+#'   \item{n_periods}{Number of rows (waves present in the data) for this
+#'     unit.}
+#'   \item{n_at_risk}{Number of scheduled waves at which the unit was at risk
+#'     (all of them unless \code{eligible} was given to \code{\link{dp_build}}).}
+#'   \item{n_observed}{Number of at-risk waves with an observed decision.}
+#'   \item{n_missing}{Number of at-risk waves without an observed decision.}
+#'   \item{ever_status}{\code{"assigned"}, \code{"never"}, or
+#'     \code{"unknown"}; see Details.}
 #'   \item{treatment_count}{Number of waves with decision = 1.}
-#'   \item{dosage}{Proportion of waves with decision = 1.}
-#'   \item{switching_rate}{Proportion of consecutive waves where decision changed.}
-#'   \item{onset}{First wave where decision = 1 (NA if never treated).}
-#'   \item{duration}{Total number of waves with decision = 1 (same as treatment_count).}
-#'   \item{longest_run}{Length of longest uninterrupted run of decision = 1.}
-#'   \item{path}{Decision sequence as a string e.g. \code{"0-1-1-0"}.}
+#'   \item{dosage}{Proportion of non-missing waves with decision = 1.}
+#'   \item{switching_rate}{Share of counted transitions in which the decision
+#'     changed (NA if there is no transition to count; see \code{gaps}).}
+#'   \item{onset}{Time of the first observed decision = 1, in the class of the
+#'     time column (NA if none observed).}
+#'   \item{duration}{Number of observed waves with decision = 1.}
+#'   \item{longest_run}{Length of the longest uninterrupted run of
+#'     decision = 1 (see \code{gaps}).}
+#'   \item{path}{Schedule-aligned decision sequence, e.g. \code{"0-1-NA-0"}.}
 #'   \item{group}{Group value (NA if no group variable supplied).}
 #' }
 #'
@@ -35,78 +64,72 @@
 #' desc$dosage
 #' desc$path
 #'
+#' # A missing middle wave: does it break the run?
+#' dat2 <- data.frame(id = 1, time = 1:3, decision = c(1, NA, 1))
+#' dp2  <- dp_build(dat2, id, time, decision)
+#' dp_describe(dp2, gaps = "skip")$longest_run
+#' dp_describe(dp2, gaps = "break")$longest_run
+#'
 #' @export
-dp_describe <- function(x, by = NULL) {
+dp_describe <- function(x, by = NULL, gaps = c("skip", "break")) {
 
   if (!inherits(x, "decision_path")) {
     cli::cli_abort(
       "{.arg x} must be a {.cls decision_path} object from {.fn dp_build}."
     )
   }
+  gaps <- .dp_check_gaps(gaps)
 
-  paths   <- x$paths
-  id_var  <- x$id_var
-  t_var   <- x$time_var
-  d_var   <- x$decision_var
   grp_var <- if (!is.null(by)) by else x$group_var
+  gr      <- .dp_grid(x)
+  M       <- gr$M
+  sched   <- gr$schedule
+  grp     <- .dp_unit_group(x, grp_var)
+  rows    <- lapply(seq_len(nrow(M)), function(i) M[i, ])
 
-  ids <- unique(paths[[id_var]])
+  stats <- do.call(rbind, lapply(rows, .dp_switch_stats, gaps = gaps))
 
-  # ── Per-unit computation ──────────────────────────────────────────────────
-  rows_list <- lapply(ids, function(uid) {
+  onset_idx <- vapply(rows, function(g) {
+    w <- which(g == 1L)
+    if (length(w) == 0L) NA_integer_ else w[1L]
+  }, integer(1))
 
-    sub     <- paths[paths[[id_var]] == uid, ]
-    d       <- sub[[d_var]]
-    t       <- sub[[t_var]]
-    d_clean <- d[!is.na(d)]
+  longest_run <- vapply(rows, function(g) {
+    v <- if (gaps == "skip") g[!is.na(g)] else ifelse(is.na(g), -1L, g)
+    if (length(v) == 0L) return(0L)
+    r <- rle(v)
+    runs1 <- r$lengths[r$values == 1L]
+    if (length(runs1) == 0L) 0L else as.integer(max(runs1))
+  }, integer(1))
 
-    # Switching rate: proportion of consecutive pairs that differ
-    switching_rate <- if (length(d_clean) < 2L) {
-      NA_real_
-    } else {
-      sum(diff(d_clean) != 0L) / (length(d_clean) - 1L)
-    }
+  n_obs  <- as.integer(stats[, "n"])
+  n_ones <- as.numeric(stats[, "k"])
+  n_elig <- as.integer(rowSums(gr$eligible))
+  n_miss <- as.integer(rowSums(gr$eligible & is.na(M)))
+  ever   <- ifelse(n_ones > 0, "assigned", ifelse(n_miss == 0L, "never", "unknown"))
 
-    # Onset: first wave where decision == 1
-    first_on <- t[!is.na(d) & d == 1L]
-    onset    <- if (length(first_on) == 0L) NA_real_ else min(first_on)
+  out <- tibble::tibble(
+    id              = gr$ids,
+    n_periods       = as.integer(rowSums(gr$present)),
+    n_at_risk       = n_elig,
+    n_observed      = n_obs,
+    n_missing       = n_miss,
+    ever_status     = ever,
+    treatment_count = n_ones,
+    dosage          = ifelse(n_obs > 0L, n_ones / pmax(n_obs, 1L), NA_real_),
+    switching_rate  = unname(stats[, "rate"]),
+    onset           = sched[onset_idx],
+    duration        = n_ones,
+    longest_run     = longest_run,
+    path            = unname(x$path_strings %||% apply(M, 1L, function(g) {
+      .dp_path_string(g)
+    })),
+    group           = grp
+  )
 
-    # Longest consecutive run of decision == 1
-    longest_run <- if (length(d_clean) == 0L) {
-      0L
-    } else {
-      r     <- rle(d_clean)
-      runs1 <- r$lengths[r$values == 1L]
-      if (length(runs1) == 0L) 0L else max(runs1)
-    }
-
-    # Group value for this unit
-    grp_val <- if (!is.null(grp_var) && grp_var %in% names(sub)) {
-      sub[[grp_var]][1L]
-    } else {
-      NA
-    }
-
-    data.frame(
-      id              = uid,
-      n_periods       = nrow(sub),
-      treatment_count = sum(d == 1L, na.rm = TRUE),
-      dosage          = mean(d == 1L, na.rm = TRUE),
-      switching_rate  = switching_rate,
-      onset           = onset,
-      duration        = sum(d == 1L, na.rm = TRUE),
-      longest_run     = longest_run,
-      path            = paste(d, collapse = "-"),
-      group           = grp_val,
-      stringsAsFactors = FALSE
-    )
-  })
-
-  out <- tibble::as_tibble(do.call(rbind, rows_list))
-
-  # Rename generic "id" column back to the original id variable name
-  names(out)[names(out) == "id"] <- id_var
-
+  names(out)[names(out) == "id"] <- x$id_var
+  attr(out, "group_var") <- if (!is.null(grp_var) && grp_var %in% names(x$paths)) grp_var else NULL
+  attr(out, "gaps") <- gaps
   class(out) <- c("dp_describe", class(out))
   out
 }
@@ -115,22 +138,18 @@ dp_describe <- function(x, by = NULL) {
 #' @export
 print.dp_describe <- function(x, ...) {
   cli::cli_h2("Decision Path Descriptors")
-  cli::cli_text("{nrow(x)} unit(s)")
-  cli::cli_text(
-    "Mean dosage        : {round(mean(x$dosage, na.rm = TRUE), 3)}"
-  )
-  cli::cli_text(
-    "Mean switching rate: {round(mean(x$switching_rate, na.rm = TRUE), 3)}"
-  )
-  cli::cli_text(
-    "Mean duration      : {round(mean(x$duration, na.rm = TRUE), 3)}"
-  )
-  cli::cli_text(
-    "Unique paths       : {length(unique(x$path))}"
-  )
-  grp_col <- if ("group" %in% names(x) &&
-                 !all(is.na(x$group))) "group" else NULL
-  if (!is.null(grp_col)) {
+  st <- table(factor(x$ever_status, levels = c("assigned", "never", "unknown")))
+  cli::cli_verbatim(c(
+    sprintf("Units              : %d", nrow(x)),
+    sprintf("Ever assigned      : %d assigned, %d never, %d unknown",
+            st[["assigned"]], st[["never"]], st[["unknown"]]),
+    sprintf("Mean dosage        : %.3f", mean(x$dosage, na.rm = TRUE)),
+    sprintf("Mean switching rate: %.3f (gaps = \"%s\")",
+            mean(x$switching_rate, na.rm = TRUE), attr(x, "gaps") %||% "skip"),
+    sprintf("Mean duration      : %.3f", mean(x$duration, na.rm = TRUE)),
+    sprintf("Unique paths       : %d", length(unique(x$path)))
+  ))
+  if ("group" %in% names(x) && !all(is.na(x$group))) {
     cli::cli_h3("Mean dosage by group:")
     grp_means <- tapply(x$dosage, x$group, mean, na.rm = TRUE)
     print(round(sort(grp_means, decreasing = TRUE), 3))

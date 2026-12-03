@@ -1,6 +1,7 @@
 Package: decisionpaths
-Title: Construct and Audit Longitudinal Decision Paths
-Version: 0.1.0
+Title: Audit Treatment Initiation, Persistence, and Interruption in
+    Longitudinal Health Data
+Version: 0.3.0
 Authors@R:
     person(
       given   = "Subir",
@@ -9,39 +10,45 @@ Authors@R:
       email   = "haitsubi@msu.edu",
       comment = c(ORCID = "0009-0004-9871-9677")
     )
-Description: Tools for constructing and auditing longitudinal decision paths
-    from panel data. Implements a decision infrastructure framework for
-    representing institutional AI systems as generators of time-ordered binary
-    decision sequences. Provides functions to build path objects from panel
-    data, summarise per-unit descriptors (dosage, switching rate, onset,
-    duration, longest run), compute the Decision Reliability Index (DRI)
-    following Cronbach (1951) <doi:10.1007/BF02310555>, estimate Shannon
-    decision-path entropy following Shannon (1948)
-    <doi:10.1002/j.1538-7305.1948.tb01338.x>, classify systems by
-    infrastructure type (static, periodic, continuous, human-in-the-loop),
-    and evaluate subgroup disparities in decision exposure and stability.
-    Applications include education, policy, health, and organisational research. 
+Description: Tools for describing who receives a treatment, when they
+    start, how persistently they stay on it, and how these patterns differ
+    across patient groups, from person-period data in electronic health
+    records, claims, registries, cohorts, and trials. Treatment episodes
+    with start and stop dates are converted to person-periods within each
+    patient's follow-up window. Each period is observed, missing, or not
+    at risk, so that loss to follow-up is never counted as non-treatment:
+    patients are classified as treated, never treated, or unknown, with
+    bounds on the share ever treated and on the share treated in each
+    period. Provides per-patient descriptors
+    (proportion of periods treated, switching, onset, longest run), the
+    cumulative incidence of treatment initiation with staggered entry and
+    censoring (Kaplan and Meier, 1958) <doi:10.1080/01621459.1958.10501452>,
+    a chance-corrected persistence index based on the expected number of
+    runs (Wald and Wolfowitz, 1940) <doi:10.1214/aoms/1177731909> with a
+    benchmark that also fixes the number treated in each period, sampled
+    by curveball trades (Strona et al., 2014) <doi:10.1038/ncomms5114>,
+    Shannon entropy of treatment paths (Shannon, 1948)
+    <doi:10.1002/j.1538-7305.1948.tb01338.x>, and group comparisons with
+    standardized mean differences and cluster-bootstrap intervals.
 License: MIT + file LICENSE
 Encoding: UTF-8
+Language: en-US
 Roxygen: list(markdown = TRUE)
-RoxygenNote: 7.3.3
 Depends:
     R (>= 4.1.0)
 Imports:
     cli (>= 3.0.0),
-    dplyr (>= 1.0.0),
-    magrittr (>= 2.0.0),
     rlang (>= 0.4.0),
     stats,
-    tibble (>= 3.0.0)
+    tibble (>= 3.0.0),
+    utils
 Suggests:
     ggplot2 (>= 3.3.0),
-    knitr,
     patchwork,
-    rmarkdown,
+    survival,
     testthat (>= 3.0.0),
     tidyr (>= 1.1.0)
 Config/testthat/edition: 3
-URL: https://github.com/causalfragility-lab/decisionpaths
-BugReports: https://github.com/causalfragility-lab/decisionpaths/issues
- 
+URL: https://github.com/subirhait/decisionpaths
+BugReports: https://github.com/subirhait/decisionpaths/issues
+Config/roxygen2/version: 8.1.1

@@ -2,31 +2,112 @@
 % Please edit documentation in R/dp_dri.R
 \name{dp_dri}
 \alias{dp_dri}
-\title{Compute the Decision Reliability Index (DRI)}
+\title{Decision Reliability Index (DRI) and Chance-Corrected Persistence}
 \usage{
-dp_dri(x, by = NULL)
+dp_dri(
+  x,
+  by = NULL,
+  ci = FALSE,
+  R = 999L,
+  conf = 0.95,
+  gaps = c("skip", "break"),
+  wave_benchmark = FALSE,
+  n_sim = 1000L
+)
 }
 \arguments{
 \item{x}{A \code{decision_path} object from \code{\link{dp_build}}.}
 
 \item{by}{Optional character string naming a group variable for stratified
 output. Defaults to \code{x$group_var}.}
+
+\item{ci}{Logical. If \code{TRUE}, compute percentile confidence
+intervals for the DRI and persistence by resampling units (a cluster
+bootstrap). Group intervals resample units within each group. Default
+\code{FALSE}. Call \code{set.seed()} first for reproducible intervals.}
+
+\item{R}{Integer. Number of bootstrap resamples. Default 999.}
+
+\item{conf}{Confidence level. Default 0.95.}
+
+\item{gaps}{How missing scheduled waves are handled: \code{"skip"}
+(default) or \code{"break"}. See \code{\link{dp_describe}}.}
+
+\item{wave_benchmark}{Logical. Compute the wave-adjusted persistence
+benchmark? Default \code{FALSE}. Call \code{set.seed()} first for
+reproducible results.}
+
+\item{n_sim}{Number of null draws for the wave-adjusted benchmark.
+Default 1000.}
 }
 \value{
-A named list of class \code{dp_dri} with components:
+A list of class \code{dp_dri} with components:
 \describe{
 \item{group}{Group variable name used (NA if none).}
-\item{mean_switching_rate}{Mean switching rate across units.}
+\item{mean_switching_rate}{Mean per-unit switching rate.}
 \item{DRI}{Decision Reliability Index = 1 - mean_switching_rate.}
-\item{unit_dri}{Per-unit tibble with switching_rate column.}
+\item{persistence}{Chance-corrected persistence index (see Details).}
+\item{n_units}{Number of units with a defined switching rate.}
+\item{unit_dri}{Per-unit tibble with the number of non-missing waves,
+observed and expected switches, switching rate, and group.}
 \item{by_group}{By-group summary tibble (NULL if no group).}
+\item{ci}{Tibble of bootstrap intervals (NULL if \code{ci = FALSE}).}
+\item{wave}{List with the wave-adjusted benchmark (NULL unless
+\code{wave_benchmark = TRUE}): \code{persistence_wave},
+\code{persistence_unit} (the within-unit index on the same units),
+observed and expected switches, \code{p_value}, the numbers of units
+used, excluded, and informative, \code{informative}, and a
+\code{note}.}
+\item{gaps}{The \code{gaps} setting used.}
 \item{group_var}{Group variable name.}
 }
 }
 \description{
-Computes the Decision Reliability Index (DRI), defined as one minus the
-mean switching rate across units. A DRI of 1 indicates perfectly consistent
-decisions; 0 indicates maximum instability.
+Summarizes how stable decisions are over time. The Decision Reliability
+Index (DRI) is a descriptive temporal-stability index: one minus the mean
+per-unit switching rate. It is not a reliability coefficient in the
+psychometric (true-score) sense.
+}
+\details{
+Because a unit that is almost always (or almost never) assigned cannot
+switch often, the DRI is high whenever dosage is near 0 or 1, whatever the
+decision process. \code{dp_dri()} therefore also reports a
+chance-corrected \emph{persistence} index,
+\deqn{P = 1 - \frac{\sum_i S_i}{\sum_i E_i},}{P = 1 - sum(S_i) / sum(E_i),}
+where \eqn{S_i} is the observed number of switches for unit \eqn{i} and
+\eqn{E_i = 2 k_i (n_i - k_i) / n_i} is the expected number of switches if
+the unit's own \eqn{k_i} assignments among its \eqn{n_i} waves were
+placed in random order (the expected number of runs minus one; Wald and
+Wolfowitz, 1940). \eqn{P = 0} means decisions switch as often as a random
+ordering of the same assignments would; \eqn{P > 0} means assignments are
+clustered in time beyond what dosage implies; \eqn{P < 0} means more
+alternation than chance. Units that never vary (\eqn{E_i = 0}) carry no
+information about ordering and do not enter \eqn{P}.
+
+Missing scheduled waves are handled as set by \code{gaps} (see
+\code{\link{dp_describe}}). With \code{gaps = "break"}, only transitions
+between adjacent scheduled waves that are both observed count, and the
+expected number of switches is summed over the observed segments. Units
+with no countable transition are excluded.
+
+\strong{Wave-adjusted benchmark.} The persistence index compares each unit
+with a random reordering of its own assignments. If everyone follows a
+common rollout (for example, all units \code{0-0-0-1-1-1}), persistence is
+high because of the schedule, not because of anything specific to units.
+With \code{wave_benchmark = TRUE}, \code{dp_dri()} also compares observed
+switching with a null model that fixes both each unit's number of
+assignments and the number assigned at each wave: all units x waves
+matrices with those totals are taken as equally likely, and are sampled by
+curveball trades (Strona et al., 2014). The wave-adjusted persistence is
+\eqn{1 - S / E_0[S]}{1 - S / E0[S]}, where \eqn{S} is the observed total of
+switches and \eqn{E_0[S]}{E0[S]} its mean under the null; the one-sided
+Monte Carlo p-value is the share of null draws with at most \eqn{S}
+switches. Positive values mean assignments cluster within units beyond
+what unit dosage and the common schedule imply. The benchmark uses units
+observed at every scheduled wave, and units assigned at none or all of the
+waves carry no ordering information. When the two sets of totals leave no
+room to reorder assignments (as in the common-rollout example), the
+estimate is \code{NA} and the result says so.
 }
 \examples{
 dat <- data.frame(
@@ -36,12 +117,27 @@ dat <- data.frame(
 )
 dp  <- dp_build(dat, id, time, decision)
 dri <- dp_dri(dp)
-print(dri)
+dri$DRI
+dri$persistence
+
+# A common rollout: high within-unit persistence, nothing beyond the schedule
+roll <- data.frame(id = rep(1:20, each = 6), time = rep(1:6, 20),
+                   decision = rep(c(0, 0, 0, 1, 1, 1), 20))
+set.seed(1)
+r <- dp_dri(dp_build(roll, id, time, decision), wave_benchmark = TRUE,
+            n_sim = 200)
+r$persistence
+r$wave$persistence_wave
+r$wave$note
 
 }
 \references{
-Cronbach, L. J. (1951). Coefficient alpha and the internal structure of
-tests. \emph{Psychometrika}, 16(3), 297--334.
+Strona, G., Nappo, D., Boccacci, F., Fattorini, S., & San-Miguel-Ayanz, J.
+(2014). A fast and unbiased procedure to randomize ecological binary
+matrices with fixed row and column totals. \emph{Nature Communications},
+5, 4114. \doi{10.1038/ncomms5114}
 
-Nunnally, J. C. (1978). \emph{Psychometric theory} (2nd ed.). McGraw-Hill.
+Wald, A., & Wolfowitz, J. (1940). On a test whether two samples are from
+the same population. \emph{The Annals of Mathematical Statistics}, 11(2),
+147--162. \doi{10.1214/aoms/1177731909}
 }

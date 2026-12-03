@@ -4,20 +4,47 @@
 \alias{dp_audit}
 \title{Run a Decision Path Audit}
 \usage{
-dp_audit(x, group = NULL)
+dp_audit(
+  x,
+  group = NULL,
+  ci = FALSE,
+  R = 999L,
+  conf = 0.95,
+  gaps = c("skip", "break"),
+  wave_benchmark = FALSE,
+  n_sim = 1000L
+)
 }
 \arguments{
 \item{x}{A \code{decision_path} object from \code{\link{dp_build}}.}
 
 \item{group}{Optional character string naming a group variable for
-stratified DRI and equity diagnostics. The variable must exist in the
+stratified DRI and equity diagnostics. Defaults to the group variable
+supplied to \code{\link{dp_build}}. The variable must exist in the
 original data passed to \code{dp_build}. If the variable is not found
 in the path data, a warning is issued and equity diagnostics are skipped.}
+
+\item{ci, R, conf}{Passed to \code{\link{dp_dri}} to request cluster-bootstrap
+intervals for the DRI and persistence.}
+
+\item{gaps}{How missing scheduled waves are handled: \code{"skip"}
+(default) or \code{"break"}. Passed to \code{\link{dp_describe}},
+\code{\link{dp_dri}}, and \code{\link{dp_equity}}.}
+
+\item{wave_benchmark, n_sim}{Passed to \code{\link{dp_dri}} to request the
+wave-adjusted persistence benchmark.}
 }
 \value{
 An object of class \code{dp_audit}, a named list with components:
 \describe{
+\item{prevalence}{Tibble with one row per scheduled wave: units with an
+observed decision (\code{n}), at-risk units missing
+(\code{n_missing}), units not at risk (\code{n_not_at_risk}), the
+share assigned among observed units (\code{prevalence}), and bounds on
+the share assigned among all at-risk units (\code{prev_lower} counts
+every missing unit as not assigned, \code{prev_upper} as assigned).}
 \item{descriptors}{Output of \code{\link{dp_describe}}.}
+\item{initiation}{Output of \code{\link{dp_initiation}}.}
 \item{dri}{Output of \code{\link{dp_dri}}.}
 \item{entropy}{Output of \code{\link{dp_entropy}}.}
 \item{equity}{Output of \code{\link{dp_equity}}, or \code{NULL} if no
@@ -26,11 +53,10 @@ group variable is supplied or found.}
 }
 }
 \description{
-Produces an integrated audit summary including path descriptors, the
-Decision Reliability Index (DRI), Shannon entropy, and optional subgroup
-equity diagnostics. This is the flagship function of the
-\pkg{decisionpaths} package and implements the five-step decision
-infrastructure audit described in Hait (2025).
+Produces an integrated audit summary: decision prevalence over time, path
+descriptors, the Decision Reliability Index (DRI) with chance-corrected
+persistence, Shannon path entropy, and optional subgroup equity
+diagnostics.
 }
 \examples{
 dat <- data.frame(
@@ -42,8 +68,4 @@ dp  <- dp_build(dat, id, time, decision)
 aud <- dp_audit(dp)
 print(aud)
 
-}
-\references{
-Hait, S. (2025). \emph{Artificial intelligence as decision infrastructure:
-Rethinking institutional decision processes}. Preprint.
 }

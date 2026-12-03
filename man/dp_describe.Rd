@@ -4,35 +4,66 @@
 \alias{dp_describe}
 \title{Describe Decision Paths}
 \usage{
-dp_describe(x, by = NULL)
+dp_describe(x, by = NULL, gaps = c("skip", "break"))
 }
 \arguments{
 \item{x}{A \code{decision_path} object from \code{\link{dp_build}}.}
 
-\item{by}{Optional character string naming a group variable for stratified
-summaries. Defaults to \code{x$group_var} if set in \code{\link{dp_build}}.}
+\item{by}{Optional character string naming a group variable. Defaults to
+\code{x$group_var} if set in \code{\link{dp_build}}. The unit's group
+value is stored in the \code{group} column.}
+
+\item{gaps}{How missing scheduled waves are handled: \code{"skip"}
+(default) or \code{"break"}. See Details.}
 }
 \value{
 A tibble of class \code{dp_describe} with one row per unit and
 columns:
 \describe{
 \item{id}{Unit identifier (column name matches original data).}
-\item{n_periods}{Number of observed waves for this unit.}
+\item{n_periods}{Number of rows (waves present in the data) for this
+unit.}
+\item{n_at_risk}{Number of scheduled waves at which the unit was at risk
+(all of them unless \code{eligible} was given to \code{\link{dp_build}}).}
+\item{n_observed}{Number of at-risk waves with an observed decision.}
+\item{n_missing}{Number of at-risk waves without an observed decision.}
+\item{ever_status}{\code{"assigned"}, \code{"never"}, or
+\code{"unknown"}; see Details.}
 \item{treatment_count}{Number of waves with decision = 1.}
-\item{dosage}{Proportion of waves with decision = 1.}
-\item{switching_rate}{Proportion of consecutive waves where decision changed.}
-\item{onset}{First wave where decision = 1 (NA if never treated).}
-\item{duration}{Total number of waves with decision = 1 (same as treatment_count).}
-\item{longest_run}{Length of longest uninterrupted run of decision = 1.}
-\item{path}{Decision sequence as a string e.g. \code{"0-1-1-0"}.}
+\item{dosage}{Proportion of non-missing waves with decision = 1.}
+\item{switching_rate}{Share of counted transitions in which the decision
+changed (NA if there is no transition to count; see \code{gaps}).}
+\item{onset}{Time of the first observed decision = 1, in the class of the
+time column (NA if none observed).}
+\item{duration}{Number of observed waves with decision = 1.}
+\item{longest_run}{Length of the longest uninterrupted run of
+decision = 1 (see \code{gaps}).}
+\item{path}{Schedule-aligned decision sequence, e.g. \code{"0-1-NA-0"}.}
 \item{group}{Group value (NA if no group variable supplied).}
 }
 }
 \description{
 Computes per-unit path descriptors from a \code{decision_path} object,
-including dosage, switching rate, onset wave, duration, and longest run.
-Returns a flat tibble — one row per unit — so that all descriptors are
+including dosage, switching rate, onset, duration, and longest run.
+Returns a flat tibble with one row per unit, so that all descriptors are
 directly accessible as columns (e.g. \code{desc$dosage}).
+}
+\details{
+Descriptors are computed on the unit's schedule-aligned path (see
+\code{\link{dp_build}}). A scheduled wave is missing when the unit has no
+row at that time or its decision is \code{NA}. The \code{gaps} argument sets
+how missing waves enter the switching rate and the longest run:
+\code{"skip"} treats the observed decisions as consecutive, so
+\code{1-NA-1} is one run of length 2; \code{"break"} uses only transitions
+between adjacent scheduled waves that are both observed, so \code{1-NA-1}
+has no observed transition and two runs of length 1.
+
+Whether a unit was ever assigned is classified as \code{"assigned"} (at
+least one observed decision = 1), \code{"never"} (every at-risk wave
+observed and all decisions 0), or \code{"unknown"} (no observed 1 but at
+least one missing at-risk wave). Waves where the unit was not at risk
+(see \code{eligible} in \code{\link{dp_build}}) do not make a unit
+unknown.
 }
 \examples{
 dat <- data.frame(
@@ -44,5 +75,11 @@ dp   <- dp_build(dat, id, time, decision)
 desc <- dp_describe(dp)
 desc$dosage
 desc$path
+
+# A missing middle wave: does it break the run?
+dat2 <- data.frame(id = 1, time = 1:3, decision = c(1, NA, 1))
+dp2  <- dp_build(dat2, id, time, decision)
+dp_describe(dp2, gaps = "skip")$longest_run
+dp_describe(dp2, gaps = "break")$longest_run
 
 }

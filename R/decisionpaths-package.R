@@ -1,8 +1,15 @@
-#' decisionpaths: Construct and audit longitudinal decision paths
+#' decisionpaths: Audit treatment initiation, persistence, and interruption
 #'
-#' Tools for constructing and auditing decision paths from panel data.
+#' Describes who receives a treatment, when they start, how persistently
+#' they stay on it, and how these patterns differ across patient groups,
+#' from person-period data with incomplete follow-up. Start with
+#' \code{\link{dp_from_episodes}} (start-stop treatment records) or
+#' \code{\link{dp_build}} (person-period data), then
+#' \code{\link{dp_audit}} or the individual functions:
+#' \code{\link{dp_describe}}, \code{\link{dp_initiation}},
+#' \code{\link{dp_dri}}, \code{\link{dp_entropy}}, and
+#' \code{\link{dp_equity}}.
 #'
 #' @keywords internal
-#' @importFrom magrittr %>%
 #' @importFrom rlang .data
 "_PACKAGE"
