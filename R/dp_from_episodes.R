@@ -14,6 +14,13 @@
 #' share of the followed days in the period (a period-level proportion of
 #' days covered). Every patient gets the same number of rows.
 #'
+#' A \code{grace} period (a permissible gap) bridges short breaks between
+#' episodes of the same patient: episodes separated by at most
+#' \code{grace} untreated days are joined, and the days between them count
+#' as treated. This is the usual way to allow for late refills when
+#' episodes come from dispensing records. The default, 0, joins only
+#' overlapping or adjacent episodes.
+#'
 #' Periods that start after a patient's exit need a decision about what
 #' exit means. If follow-up ended by loss or withdrawal, treatment in those
 #' periods is unknown: \code{after_exit = "missing"} (the default) leaves
@@ -61,6 +68,8 @@
 #'   holding \code{"missing"} or \code{"not_at_risk"} per patient, for
 #'   cohorts where some exits are losses and others are deaths or planned
 #'   ends.
+#' @param grace Number of untreated days allowed between two episodes of the
+#'   same patient before they count as separate. Default 0.
 #' @param missing_dates What to do with episodes whose start or stop is
 #'   missing: \code{"error"} (default) or \code{"unknown"}; see Details.
 #'
@@ -86,7 +95,7 @@ dp_from_episodes <- function(episodes, followup, id, start, stop,
                              entry, exit, period = 7, min_days = 1,
                              min_share = NULL, n_periods = NULL,
                              after_exit = c("missing", "not_at_risk"),
-                             exit_type = NULL,
+                             exit_type = NULL, grace = 0,
                              missing_dates = c("error", "unknown")) {
   after_exit <- match.arg(after_exit)
   missing_dates <- match.arg(missing_dates)
@@ -114,6 +123,9 @@ dp_from_episodes <- function(episodes, followup, id, start, stop,
   }
   if (!is.numeric(min_days) || length(min_days) != 1L || min_days < 1) {
     cli::cli_abort("{.arg min_days} must be at least 1.")
+  }
+  if (!is.numeric(grace) || length(grace) != 1L || is.na(grace) || grace < 0) {
+    cli::cli_abort("{.arg grace} must be a single number of days, 0 or more.")
   }
   if (!is.null(min_share) &&
       (!is.numeric(min_share) || length(min_share) != 1L || min_share <= 0 || min_share > 1)) {
@@ -164,7 +176,7 @@ dp_from_episodes <- function(episodes, followup, id, start, stop,
     out_s <- e$s0[1L]; out_e <- e$s1[1L]; res <- NULL
     if (nrow(e) > 1L) {
       for (j in 2:nrow(e)) {
-        if (e$s0[j] <= out_e + 1) {
+        if (e$s0[j] <= out_e + 1 + grace) {
           out_e <- max(out_e, e$s1[j])
         } else {
           res <- rbind(res, c(out_s, out_e)); out_s <- e$s0[j]; out_e <- e$s1[j]

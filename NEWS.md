@@ -1,3 +1,49 @@
+# decisionpaths 0.4.0
+
+## New features
+
+* `dp_sensitivity()` is a tipping-point sensitivity analysis for unknown
+  periods. One parameter, `delta`, sets the odds of treatment in an unknown
+  period relative to a known period in the same wave and group; `delta = 0`
+  and `delta = Inf` give the existing bounds, `delta = 1` treats unknown
+  periods like known ones. It works for the share treated in a wave and the
+  share ever treated, alone or as a contrast between groups or between two
+  waves, and reports every value of `delta` at which a contrast changes
+  sign (a contrast can cross zero more than once). For the share ever
+  treated it also gives bounds under any dependence between a patient's
+  unknown periods, since the main estimate assumes they are independent.
+  Each tipping point has a status (`"crossing"`, `"no crossing in range"`,
+  `"zero throughout range"`, or `"zero at delta = 1"`), so a contrast that
+  is zero everywhere is not reported as many crossings. For the share ever
+  treated, tipping points are labelled as coming from the independence
+  estimate, and `dependence_tipping_delta` gives the first `delta` at which
+  the dependence bounds include zero. Group-wave cells with unknown periods
+  but no observed decision, where the baseline probability of 0.5 is an
+  assumption, are listed in `$unanchored` and flagged when printed.
+  It has print and plot methods.
+* `dp_initiation(competing = )` takes competing events, such as deaths,
+  and returns the Aalen-Johansen cumulative incidence of initiation with
+  infinitesimal-jackknife intervals. Estimates and standard errors agree
+  with `survival::survfit()` for multi-state data. Without `competing` the
+  Kaplan-Meier results are unchanged.
+* `dp_discontinuation()` estimates time to treatment discontinuation from
+  the first treated period, with a `grace` number of untreated periods and
+  three sensitivity scenarios for unknown periods (`"censor"`, `"stop"`,
+  `"continue"`). The scenarios change the risk sets, so their curves are
+  not bounds and need not be ordered.
+* `dp_ipw()` estimates the share treated per wave with inverse-probability
+  weights for whether a period is recorded, from a logistic model with
+  user covariates and the derived variables `.wave` and `.prior_treated`,
+  with unit-bootstrap intervals that refit the model. The output includes
+  the bounds and diagnostics for the weights: the smallest fitted
+  probability of being recorded, the largest weight, and any warnings from
+  the model fit. It relies on every at-risk period having a real chance of
+  being recorded (positivity) and on a correct observation model.
+* `dp_from_episodes(grace = )` joins episodes separated by at most `grace`
+  untreated days (a permissible gap).
+* Two vignettes: "Getting started with decisionpaths" (the rhDNase trial)
+  and "Incomplete follow-up" (simulated data with a known truth).
+
 # decisionpaths 0.3.0
 
 The package is now aimed at treatment-pattern studies in health data:

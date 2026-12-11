@@ -1,0 +1,170 @@
+---
+title: "Incomplete follow-up: bounds, sensitivity, weights, and competing events"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Incomplete follow-up: bounds, sensitivity, weights, and competing events}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 6, fig.height = 3.5)
+has_ggplot2 <- requireNamespace("ggplot2", quietly = TRUE)
+```
+
+Real records rarely say whether a patient was treated in every period. Some
+periods are missing, some patients leave, and some die. This vignette uses
+simulated data, where the full truth is known, to show what each tool in
+**decisionpaths** does with such gaps and what it assumes.
+
+## Simulated cohort
+
+Eight hundred patients are followed for ten periods. Patients with severe
+disease are more likely to be treated, more likely to have a period with no
+record, and more likely to die. Group B is treated a little more often.
+After death a patient is not at risk.
+
+```{r}
+library(decisionpaths)
+set.seed(2026)
+n <- 800; Tn <- 10
+severe <- rbinom(n, 1, 0.4)
+arm    <- sample(c("A", "B"), n, replace = TRUE)
+
+rows <- vector("list", n)
+deaths <- data.frame(id = integer(0), period = integer(0))
+for (i in seq_len(n)) {
+  p_tx  <- plogis(-2.2 + 1.3 * severe[i] + 0.4 * (arm[i] == "B"))
+  p_die <- 0.01 + 0.03 * severe[i]
+  alive <- rep(TRUE, Tn); died <- NA
+  for (t in 2:Tn) if (alive[t - 1] && runif(1) < p_die) { died <- t; alive[t:Tn] <- FALSE; break }
+  if (!is.na(died)) deaths <- rbind(deaths, data.frame(id = i, period = died))
+  rx_true <- ifelse(alive, rbinom(Tn, 1, p_tx), NA)
+  seen    <- runif(Tn) > plogis(-2.4 + 1.6 * severe[i])
+  rows[[i]] <- data.frame(id = i, period = 1:Tn, arm = arm[i],
+                          rx_true = rx_true,
+                          rx = ifelse(alive & seen, rx_true, NA),
+                          alive = alive)
+}
+d <- do.call(rbind, rows)
+cov <- data.frame(id = seq_len(n), severe = severe)
+nrow(deaths)
+mean(is.na(d$rx[d$alive]))
+```
+
+The truth uses `rx_true`; the analysis sees only `rx`.
+
+```{r}
+dp <- dp_build(d, id, period, rx, group = arm, eligible = alive)
+truth_prev <- tapply(d$rx_true[d$alive], d$period[d$alive], mean)
+```
+
+## 1. The observed share is biased; the bounds are not
+
+Severe patients are treated more and recorded less, so the share among
+recorded periods is too low.
+
+```{r}
+dp0 <- dp_build(d, id, period, rx, eligible = alive)
+pr <- dp_audit(dp0)$prevalence
+data.frame(period = pr$period, truth = round(truth_prev, 3),
+           observed = round(pr$prevalence, 3),
+           lower = round(pr$prev_lower, 3), upper = round(pr$prev_upper, 3))
+```
+
+The bounds always contain the truth, because they make no assumption about
+the missing periods. They are wide because about one period in six is
+missing.
+
+## 2. Inverse-probability weights
+
+If recording depends on severity and severity is known, weighting by the
+inverse probability of being recorded removes the bias.
+
+```{r}
+w <- dp_ipw(dp0, ~ severe, covariates = cov, B = 0)
+data.frame(period = w$time, truth = round(truth_prev, 3),
+           observed = round(w$observed_share, 3), weighted = round(w$ipw_share, 3))
+```
+
+The weighted shares sit close to the truth. This works only because the
+model includes the variable that drives both treatment and recording. With
+`B > 0`, `dp_ipw()` adds bootstrap intervals that refit the model.
+
+```{r, eval = has_ggplot2}
+plot(dp_ipw(dp0, ~ severe, covariates = cov, B = 50))
+```
+
+## 3. Tipping-point sensitivity
+
+Often the variable that drives recording is not available. Then
+`dp_sensitivity()` asks how different the unknown periods would have to be
+to change a conclusion. Here the conclusion is that more patients in group B
+than in group A were ever treated.
+
+```{r}
+s <- dp_sensitivity(dp, measure = "ever", contrast = "group", ref = "A")
+s
+```
+
+`delta` is the odds of treatment in an unknown period relative to a known
+period in the same group and period. The "opposite directions" tipping point
+is the smallest equal and opposite shift, lowering the odds in group B and
+raising them in group A, that removes the difference.
+
+```{r, eval = has_ggplot2}
+plot(s)
+```
+
+## 4. Competing events
+
+Deaths end the chance of starting treatment. Treating them as censoring
+estimates initiation in a world without death and overstates it. To show
+this effect alone, this section uses the complete records (`rx_true`), so
+that deaths are the only reason follow-up ends early.
+
+```{r}
+dp_full <- dp_build(d, id, period, rx_true, eligible = alive)
+km <- dp_initiation(dp_full)
+aj <- dp_initiation(dp_full, competing = deaths)
+
+# truth: share of all patients whose first treated period is at or before t
+first_tx <- tapply(seq_len(nrow(d)), d$id, function(r) {
+  k <- which(d$rx_true[r] == 1); if (length(k)) min(k) else Inf })
+true_cif <- sapply(1:Tn, function(t) mean(first_tx <= t))
+data.frame(period = 1:Tn, truth = round(true_cif, 3),
+           kaplan_meier = round(km$cum_inc, 3),
+           aalen_johansen = round(aj$cum_inc, 3))
+```
+
+The Aalen-Johansen estimate equals the truth, because with complete records
+it is the observed share who started by each period. The Kaplan-Meier
+estimate is too high. With missing periods, both estimators also censor at
+the first missing period, so both then assume that a missing period says
+nothing about the chance of starting.
+
+## 5. Time to discontinuation
+
+Once treated, how long do patients stay on treatment? The answer depends on
+what an unknown period is taken to mean. The three choices are scenarios,
+not bounds: each changes who stays in the risk set, so the curves need not
+be ordered and the truth need not lie between them.
+
+```{r}
+sapply(c("stop", "censor", "continue"), function(u) {
+  r <- dp_discontinuation(dp0, unknown = u)
+  round(r$on_treatment[1:3], 3)
+})
+```
+
+## Summary
+
+| Tool | Assumption about unknown periods |
+|---|---|
+| Bounds (`dp_audit`, `dp_equity`) | None |
+| `dp_sensitivity()` | Odds of treatment relative to known periods = `delta`; for "ever treated", independence across a patient's unknown periods (dependence bounds also given) |
+| `dp_ipw()` | Recording depends only on the modelled covariates, the model is correct, and every period has a real chance of being recorded |
+| `dp_initiation()`, `dp_discontinuation()` | Censoring unrelated to treatment; `unknown` gives other scenarios |
+
+Report the bounds first, then the estimate that rests on an assumption you
+can defend, and a sensitivity analysis for that assumption.

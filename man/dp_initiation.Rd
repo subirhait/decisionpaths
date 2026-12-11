@@ -4,7 +4,7 @@
 \alias{dp_initiation}
 \title{Cumulative Incidence of Treatment Initiation}
 \usage{
-dp_initiation(x, by = NULL, new_users = FALSE, conf = 0.95)
+dp_initiation(x, by = NULL, new_users = FALSE, conf = 0.95, competing = NULL)
 }
 \arguments{
 \item{x}{A \code{decision_path} object from \code{\link{dp_build}}.}
@@ -15,6 +15,11 @@ dp_initiation(x, by = NULL, new_users = FALSE, conf = 0.95)
 at-risk wave? Default \code{FALSE}.}
 
 \item{conf}{Confidence level for pointwise intervals. Default 0.95.}
+
+\item{competing}{Optional data frame of competing events, such as deaths,
+with one row per unit that had one: a column named like the id column
+of \code{x} and a column named like its time column, giving the
+scheduled wave of the event. Units without a row had none.}
 }
 \value{
 A tibble of class \code{dp_initiation} with one row per group
@@ -25,7 +30,10 @@ the number of prevalent users (\code{n_prevalent}), units left out
 because their first at-risk wave is missing (\code{n_first_missing}),
 units censored at a missing wave before any initiation
 (\code{n_censored_gap}), those of them with a later observed at-risk
-wave (\code{n_return_after_gap}), and \code{conf}.
+wave (\code{n_return_after_gap}), and \code{conf}. With
+\code{competing}, the tibble also has \code{n_competing} and
+\code{cum_competing}, and the attribute \code{competing} is
+\code{TRUE}.
 }
 \description{
 Estimates the share of units that have started the decision (first
@@ -55,9 +63,27 @@ scale of \eqn{1 - F_j}.
 Two cautions. A unit treated in its first at-risk period may have started
 within that period or may already have been on treatment at entry; the
 data cannot tell these apart. When the second is possible,
-\code{new_users = TRUE} drops such units, as in a new-user design. And if follow-up can end by death, treating death as censoring
-estimates initiation in a world without death and overstates the share
-who would start; competing risks need a different estimator.
+\code{new_users = TRUE} drops such units, as in a new-user design.
+And if follow-up can end by death, treating death as censoring estimates
+initiation in a world without death and overstates the share who would
+start. Pass the deaths (or other events that end the chance of
+initiation) as \code{competing}.
+
+\strong{Competing events.} With \code{competing}, the estimate is the
+Aalen-Johansen cumulative incidence of initiation: the share who have
+started by wave \eqn{j} when some units leave by a competing event
+first. With \eqn{S_{j-1}} the share still at risk of either event,
+\eqn{F_j = F_{j-1} + S_{j-1} d_j / n_j} and \eqn{S_j = S_{j-1}(1 -
+(d_j + c_j) / n_j)}, where \eqn{c_j} counts competing events. A
+competing event at wave \eqn{j} ends the unit's follow-up at \eqn{j},
+even if its decision at \eqn{j} is missing or it is marked not at risk
+there; an observed decision = 1 at the same wave counts as an
+initiation. A competing event after a missing wave is not used, because
+the unit was censored at the gap. Variances are the infinitesimal
+jackknife (the derivative of the estimate with respect to each unit's
+weight), as in the \pkg{survival} package, and intervals use the
+log(-log) scale of \eqn{1 - F_j}. The column \code{cum_competing} gives
+the cumulative incidence of the competing event.
 }
 \examples{
 dat <- data.frame(
@@ -69,10 +95,18 @@ dat <- data.frame(
 dp <- dp_build(dat, id, week, start, group = arm)
 dp_initiation(dp)
 
+# unit 3 died during week 3
+deaths <- data.frame(id = 3, week = 3)
+dp_initiation(dp, competing = deaths)
+
 }
 \references{
 Greenwood, M. (1926). \emph{The natural duration of cancer}. Reports on
 Public Health and Medical Subjects, 33. HMSO.
+
+Aalen, O. O., & Johansen, S. (1978). An empirical transition matrix for
+non-homogeneous Markov chains based on censored observations.
+\emph{Scandinavian Journal of Statistics}, 5(3), 141--150.
 
 Kaplan, E. L., & Meier, P. (1958). Nonparametric estimation from
 incomplete observations. \emph{Journal of the American Statistical

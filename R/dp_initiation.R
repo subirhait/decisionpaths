@@ -26,15 +26,37 @@
 #' Two cautions. A unit treated in its first at-risk period may have started
 #' within that period or may already have been on treatment at entry; the
 #' data cannot tell these apart. When the second is possible,
-#' \code{new_users = TRUE} drops such units, as in a new-user design. And if follow-up can end by death, treating death as censoring
-#' estimates initiation in a world without death and overstates the share
-#' who would start; competing risks need a different estimator.
+#' \code{new_users = TRUE} drops such units, as in a new-user design.
+#' And if follow-up can end by death, treating death as censoring estimates
+#' initiation in a world without death and overstates the share who would
+#' start. Pass the deaths (or other events that end the chance of
+#' initiation) as \code{competing}.
+#'
+#' \strong{Competing events.} With \code{competing}, the estimate is the
+#' Aalen-Johansen cumulative incidence of initiation: the share who have
+#' started by wave \eqn{j} when some units leave by a competing event
+#' first. With \eqn{S_{j-1}} the share still at risk of either event,
+#' \eqn{F_j = F_{j-1} + S_{j-1} d_j / n_j} and \eqn{S_j = S_{j-1}(1 -
+#' (d_j + c_j) / n_j)}, where \eqn{c_j} counts competing events. A
+#' competing event at wave \eqn{j} ends the unit's follow-up at \eqn{j},
+#' even if its decision at \eqn{j} is missing or it is marked not at risk
+#' there; an observed decision = 1 at the same wave counts as an
+#' initiation. A competing event after a missing wave is not used, because
+#' the unit was censored at the gap. Variances are the infinitesimal
+#' jackknife (the derivative of the estimate with respect to each unit's
+#' weight), as in the \pkg{survival} package, and intervals use the
+#' log(-log) scale of \eqn{1 - F_j}. The column \code{cum_competing} gives
+#' the cumulative incidence of the competing event.
 #'
 #' @param x A \code{decision_path} object from \code{\link{dp_build}}.
 #' @param by Optional group variable name. Defaults to \code{x$group_var}.
 #' @param new_users Logical. Drop units with decision = 1 at their first
 #'   at-risk wave? Default \code{FALSE}.
 #' @param conf Confidence level for pointwise intervals. Default 0.95.
+#' @param competing Optional data frame of competing events, such as deaths,
+#'   with one row per unit that had one: a column named like the id column
+#'   of \code{x} and a column named like its time column, giving the
+#'   scheduled wave of the event. Units without a row had none.
 #'
 #' @return A tibble of class \code{dp_initiation} with one row per group
 #'   and scheduled wave: \code{group}, \code{time}, \code{n_risk},
@@ -44,11 +66,18 @@
 #'   because their first at-risk wave is missing (\code{n_first_missing}),
 #'   units censored at a missing wave before any initiation
 #'   (\code{n_censored_gap}), those of them with a later observed at-risk
-#'   wave (\code{n_return_after_gap}), and \code{conf}.
+#'   wave (\code{n_return_after_gap}), and \code{conf}. With
+#'   \code{competing}, the tibble also has \code{n_competing} and
+#'   \code{cum_competing}, and the attribute \code{competing} is
+#'   \code{TRUE}.
 #'
 #' @references
 #' Greenwood, M. (1926). \emph{The natural duration of cancer}. Reports on
 #' Public Health and Medical Subjects, 33. HMSO.
+#'
+#' Aalen, O. O., & Johansen, S. (1978). An empirical transition matrix for
+#' non-homogeneous Markov chains based on censored observations.
+#' \emph{Scandinavian Journal of Statistics}, 5(3), 141--150.
 #'
 #' Kaplan, E. L., & Meier, P. (1958). Nonparametric estimation from
 #' incomplete observations. \emph{Journal of the American Statistical
@@ -64,8 +93,13 @@
 #' dp <- dp_build(dat, id, week, start, group = arm)
 #' dp_initiation(dp)
 #'
+#' # unit 3 died during week 3
+#' deaths <- data.frame(id = 3, week = 3)
+#' dp_initiation(dp, competing = deaths)
+#'
 #' @export
-dp_initiation <- function(x, by = NULL, new_users = FALSE, conf = 0.95) {
+dp_initiation <- function(x, by = NULL, new_users = FALSE, conf = 0.95,
+                          competing = NULL) {
 
   if (!inherits(x, "decision_path")) {
     cli::cli_abort(
@@ -81,21 +115,29 @@ dp_initiation <- function(x, by = NULL, new_users = FALSE, conf = 0.95) {
   E   <- gr$eligible
   Tn  <- ncol(M)
   grp <- .dp_unit_group(x, grp_var)
+  cmp_at <- .dp_competing_waves(x, competing, gr)
+  has_cmp <- !is.null(competing)
 
-  # per unit: entry wave, event wave, censoring wave
-  ent <- ev <- cen <- rep(NA_integer_, nrow(M))
+  # per unit: entry wave, initiation wave, censoring wave, competing wave
+  ent <- ev <- cen <- cmp <- rep(NA_integer_, nrow(M))
   first_missing <- gap_cens <- returned <- rep(FALSE, nrow(M))
   for (i in seq_len(nrow(M))) {
     at <- which(E[i, ])
+    ci <- cmp_at[i]
     if (length(at) == 0L) next
     e0 <- at[1L]
-    if (is.na(M[i, e0])) {               # first at-risk wave unobserved
-      first_missing[i] <- TRUE
+    if (!is.na(ci) && ci < e0) next     # left before entering the risk set
+    if (is.na(M[i, e0]) && !(!is.na(ci) && ci == e0)) {
+      first_missing[i] <- TRUE          # first at-risk wave unobserved
       next
     }
     ent[i] <- e0
     last <- e0 - 1L
     for (j in e0:Tn) {
+      if (!is.na(ci) && j == ci) {
+        if (E[i, j] && !is.na(M[i, j]) && M[i, j] == 1L) ev[i] <- j else cmp[i] <- j
+        break
+      }
       if (!E[i, j]) break
       if (is.na(M[i, j])) {
         gap_cens[i] <- TRUE
@@ -108,39 +150,52 @@ dp_initiation <- function(x, by = NULL, new_users = FALSE, conf = 0.95) {
       if (M[i, j] == 1L) { ev[i] <- j; break }
       last <- j
     }
-    if (is.na(ev[i])) cen[i] <- last
+    if (is.na(ev[i]) && is.na(cmp[i])) cen[i] <- last
   }
   prevalent <- !is.na(ev) & ev == ent
   n_prev <- sum(prevalent)
   keep <- !is.na(ent)
   if (new_users) keep <- keep & !prevalent
+  exit <- ifelse(!is.na(ev), ev, ifelse(!is.na(cmp), cmp, cen))
 
   z <- stats::qnorm(1 - (1 - conf) / 2)
-  .km <- function(sel) {
-    out <- vector("list", Tn)
-    S <- 1; gw <- 0
-    for (j in seq_len(Tn)) {
-      at_risk <- sel & ent <= j & ((!is.na(ev) & ev >= j) | (!is.na(cen) & cen >= j))
-      n_j <- sum(at_risk)
-      d_j <- sum(sel & !is.na(ev) & ev == j)
-      c_j <- sum(sel & !is.na(cen) & cen == j)
-      h <- if (n_j > 0) d_j / n_j else NA_real_
-      if (n_j > 0) {
-        S <- S * (1 - h)
-        if (n_j > d_j) gw <- gw + d_j / (n_j * (n_j - d_j))
-      }
-      if (S > 0 && S < 1 && gw > 0) {
-        se <- sqrt(gw) / abs(log(S))
-        lo_S <- S^exp(z * se); hi_S <- S^exp(-z * se)
-        lw <- 1 - hi_S; up <- 1 - lo_S
-      } else {
-        lw <- up <- 1 - S
-      }
-      out[[j]] <- data.frame(time_idx = j, n_risk = n_j, n_event = d_j,
-                             n_censor = c_j, hazard = h, cum_inc = 1 - S,
-                             lower = lw, upper = up)
+  .est <- function(sel) {
+    # at-risk, initiation, and competing indicators: units x waves
+    wv <- seq_len(Tn)
+    R  <- outer(ent, wv, "<=") & outer(exit, wv, ">=")
+    D1 <- outer(ev, wv, "==")
+    D2 <- outer(cmp, wv, "==")
+    R[is.na(R)] <- FALSE;   R[!sel, ] <- FALSE
+    D1[is.na(D1)] <- FALSE; D1[!sel, ] <- FALSE
+    D2[is.na(D2)] <- FALSE; D2[!sel, ] <- FALSE
+    n_j  <- colSums(R); d1 <- colSums(D1); d2 <- colSums(D2)
+    c_j  <- vapply(wv, function(j) sum(sel & !is.na(cen) & cen == j), numeric(1))
+    est  <- .dp_aj(n_j, d1, d2)
+    if (!has_cmp) {
+      # Kaplan-Meier with Greenwood's variance (no competing events)
+      S <- 1 - est$F1
+      gw <- cumsum(ifelse(n_j > d1 & n_j > 0, d1 / (n_j * pmax(n_j - d1, 1)), 0))
+      se_ll <- ifelse(S > 0 & S < 1 & gw > 0, sqrt(gw) / abs(log(S)), NA_real_)
+    } else {
+      # infinitesimal jackknife: derivative of F1 with respect to unit weights
+      G <- .dp_aj_gradient(n_j, d1, d2)
+      infl <- (R * 1) %*% t(G$dN) + (D1 * 1) %*% t(G$dD1) + (D2 * 1) %*% t(G$dD2)
+      se_F <- sqrt(colSums(infl^2))
+      S <- 1 - est$F1
+      se_ll <- ifelse(S > 0 & S < 1 & se_F > 0, se_F / (S * abs(log(S))), NA_real_)
     }
-    do.call(rbind, out)
+    lw <- up <- est$F1
+    ok <- !is.na(se_ll)
+    lw[ok] <- 1 - S[ok]^exp(-z * se_ll[ok])
+    up[ok] <- 1 - S[ok]^exp(z * se_ll[ok])
+    out <- data.frame(time_idx = wv, n_risk = n_j, n_event = d1,
+                      n_censor = c_j, hazard = ifelse(n_j > 0, d1 / pmax(n_j, 1), NA_real_),
+                      cum_inc = est$F1, lower = lw, upper = up)
+    if (has_cmp) {
+      out$n_competing   <- d2
+      out$cum_competing <- est$F2
+    }
+    out
   }
 
   has_grp <- !is.null(grp_var) && grp_var %in% names(x$paths)
@@ -152,14 +207,15 @@ dp_initiation <- function(x, by = NULL, new_users = FALSE, conf = 0.95) {
 
   res <- do.call(rbind, lapply(levels_g, function(g) {
     sel <- keep & (if (has_grp) (!is.na(grp) & as.character(grp) == g) else TRUE)
-    tb <- .km(sel)
+    tb <- .est(sel)
     tb$group <- g
     tb
   }))
   res$time <- gr$schedule[res$time_idx]
-  res <- tibble::as_tibble(res[, c("group", "time", "n_risk", "n_event",
-                                   "n_censor", "hazard", "cum_inc",
-                                   "lower", "upper")])
+  cols <- c("group", "time", "n_risk", "n_event", "n_censor", "hazard",
+            "cum_inc", "lower", "upper")
+  if (has_cmp) cols <- c(cols, "n_competing", "cum_competing")
+  res <- tibble::as_tibble(res[, cols])
   if (has_grp) names(res)[1L] <- grp_var
   attr(res, "group_var") <- if (has_grp) grp_var else NULL
   attr(res, "n_prevalent") <- n_prev
@@ -167,23 +223,94 @@ dp_initiation <- function(x, by = NULL, new_users = FALSE, conf = 0.95) {
   attr(res, "n_censored_gap") <- sum(keep & gap_cens)
   attr(res, "n_return_after_gap") <- sum(keep & gap_cens & returned)
   attr(res, "new_users") <- new_users
+  attr(res, "competing") <- has_cmp
   attr(res, "conf") <- conf
   class(res) <- c("dp_initiation", class(res))
   res
 }
 
 
+# Wave index (on the schedule) of each unit's competing event; NA if none.
+.dp_competing_waves <- function(x, competing, gr) {
+  out <- rep(NA_integer_, length(gr$ids))
+  if (is.null(competing)) return(out)
+  competing <- as.data.frame(competing)
+  need <- c(x$id_var, x$time_var)
+  miss <- setdiff(need, names(competing))
+  if (length(miss)) {
+    cli::cli_abort(c(
+      "{.arg competing} must have columns {.var {need}}.",
+      "x" = "Missing: {.var {miss}}."
+    ))
+  }
+  if (anyNA(competing[, need])) {
+    cli::cli_abort("{.arg competing} must not have missing ids or times.")
+  }
+  if (anyDuplicated(competing[[x$id_var]])) {
+    cli::cli_abort("{.arg competing} must have at most one row per unit.")
+  }
+  w <- match(as.numeric(competing[[x$time_var]]), as.numeric(gr$schedule))
+  if (anyNA(w)) {
+    cli::cli_abort("{sum(is.na(w))} competing event time(s) are not scheduled waves.")
+  }
+  u <- match(competing[[x$id_var]], gr$ids)
+  if (anyNA(u)) {
+    cli::cli_abort("{sum(is.na(u))} unit(s) in {.arg competing} are not in {.arg x}.")
+  }
+  out[u] <- w
+  out
+}
+
+# Aalen-Johansen cumulative incidences from counts at risk (n), initiations
+# (d1), and competing events (d2) per wave. Without competing events, F1 is
+# one minus the Kaplan-Meier estimate.
+.dp_aj <- function(n, d1, d2) {
+  Tn <- length(n)
+  F1 <- F2 <- numeric(Tn)
+  S <- 1; a1 <- 0; a2 <- 0
+  for (j in seq_len(Tn)) {
+    if (n[j] > 0) {
+      a1 <- a1 + S * d1[j] / n[j]
+      a2 <- a2 + S * d2[j] / n[j]
+      S  <- S * (1 - (d1[j] + d2[j]) / n[j])
+    }
+    F1[j] <- a1; F2[j] <- a2
+  }
+  list(F1 = F1, F2 = F2)
+}
+
+# Jacobian of F1 (waves x waves) with respect to the weighted counts.
+.dp_aj_gradient <- function(n, d1, d2) {
+  Tn <- length(n)
+  dN <- dD1 <- dD2 <- matrix(0, Tn, Tn)
+  for (j in seq_len(Tn)) {
+    if (n[j] <= 0) next
+    h <- 1e-4 * max(1, n[j])
+    e <- replace(numeric(Tn), j, h)
+    dN[, j]  <- (.dp_aj(n + e, d1, d2)$F1 - .dp_aj(n - e, d1, d2)$F1) / (2 * h)
+    dD1[, j] <- (.dp_aj(n, d1 + e, d2)$F1 - .dp_aj(n, d1 - e, d2)$F1) / (2 * h)
+    dD2[, j] <- (.dp_aj(n, d1, d2 + e)$F1 - .dp_aj(n, d1, d2 - e)$F1) / (2 * h)
+  }
+  list(dN = dN, dD1 = dD1, dD2 = dD2)
+}
+
+
 #' @export
 print.dp_initiation <- function(x, ...) {
-  cli::cli_h2("Cumulative incidence of initiation")
+  cli::cli_h2(if (isTRUE(attr(x, "competing"))) "Cumulative incidence of initiation (Aalen-Johansen, competing events)" else "Cumulative incidence of initiation")
   gv  <- attr(x, "group_var")
   key <- if (is.null(gv)) rep("all", nrow(x)) else as.character(x[[gv]])
   last <- tapply(seq_len(nrow(x)), key, function(r) r[length(r)])
   lines <- vapply(names(last), function(g) {
     r <- last[[g]]
-    sprintf("%-12s %.3f (%.3f to %.3f) by %s; %d initiations",
+    txt <- sprintf("%-12s %.3f (%.3f to %.3f) by %s; %d initiations",
             g, x$cum_inc[r], x$lower[r], x$upper[r], format(x$time[r]),
             sum(x$n_event[key == g]))
+    if (isTRUE(attr(x, "competing"))) {
+      txt <- paste0(txt, sprintf("; %d competing events (cumulative %.3f)",
+                                 sum(x$n_competing[key == g]), x$cum_competing[r]))
+    }
+    txt
   }, character(1))
   cli::cli_verbatim(lines)
   np <- attr(x, "n_prevalent")

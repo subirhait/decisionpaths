@@ -7,8 +7,11 @@
 #' \code{\link{dp_build}} (person-period data), then
 #' \code{\link{dp_audit}} or the individual functions:
 #' \code{\link{dp_describe}}, \code{\link{dp_initiation}},
-#' \code{\link{dp_dri}}, \code{\link{dp_entropy}}, and
-#' \code{\link{dp_equity}}.
+#' \code{\link{dp_discontinuation}}, \code{\link{dp_dri}},
+#' \code{\link{dp_entropy}}, and \code{\link{dp_equity}}. For unknown
+#' periods, \code{\link{dp_sensitivity}} gives a tipping-point analysis
+#' between the bounds and \code{\link{dp_ipw}} weights for missingness
+#' that depends on covariates. See \code{vignette("decisionpaths")}.
 #'
 #' @keywords internal
 #' @importFrom rlang .data

@@ -18,6 +18,7 @@ dp_from_episodes(
   n_periods = NULL,
   after_exit = c("missing", "not_at_risk"),
   exit_type = NULL,
+  grace = 0,
   missing_dates = c("error", "unknown")
 )
 }
@@ -55,6 +56,9 @@ holding \code{"missing"} or \code{"not_at_risk"} per patient, for
 cohorts where some exits are losses and others are deaths or planned
 ends.}
 
+\item{grace}{Number of untreated days allowed between two episodes of the
+same patient before they count as separate. Default 0.}
+
 \item{missing_dates}{What to do with episodes whose start or stop is
 missing: \code{"error"} (default) or \code{"unknown"}; see Details.}
 }
@@ -81,6 +85,13 @@ period is \code{treated} when the treated days inside follow-up reach
 \code{min_days}, or, when \code{min_share} is given, when they reach that
 share of the followed days in the period (a period-level proportion of
 days covered). Every patient gets the same number of rows.
+
+A \code{grace} period (a permissible gap) bridges short breaks between
+episodes of the same patient: episodes separated by at most
+\code{grace} untreated days are joined, and the days between them count
+as treated. This is the usual way to allow for late refills when
+episodes come from dispensing records. The default, 0, joins only
+overlapping or adjacent episodes.
 
 Periods that start after a patient's exit need a decision about what
 exit means. If follow-up ended by loss or withdrawal, treatment in those

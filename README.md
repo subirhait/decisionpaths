@@ -31,14 +31,17 @@ risk.
 
 | Function | What it does |
 |---|---|
-| `dp_from_episodes()` | Turn start–stop treatment episodes and follow-up windows into person-periods; episodes with a missing date stop the function or make the periods they could cover unknown |
+| `dp_from_episodes()` | Turn start–stop treatment episodes and follow-up windows into person-periods, with optional grace periods; episodes with a missing date stop the function or make the periods they could cover unknown |
 | `dp_build()` | Place person-period data on a common schedule with observed / missing / not-at-risk status |
 | `dp_describe()` | Per-patient descriptors: share of periods treated, switching, onset, longest run, ever-treated status |
-| `dp_initiation()` | Cumulative incidence of treatment initiation with staggered entry and censoring; reports how many patients were censored at a gap |
+| `dp_initiation()` | Cumulative incidence of treatment initiation with staggered entry and censoring (Kaplan-Meier), or with competing events such as death (Aalen-Johansen) |
+| `dp_discontinuation()` | Time to discontinuation from the first treated period, with a grace period and three ways to treat unknown periods |
+| `dp_sensitivity()` | Tipping-point sensitivity analysis between the bounds: how different unknown periods must be to change a conclusion |
+| `dp_ipw()` | Share treated per period with inverse-probability weights for whether a period is recorded |
 | `dp_dri()` | Switching, persistence against two benchmarks, cluster-bootstrap intervals |
 | `dp_entropy()` | Shannon entropy of treatment paths, with Miller–Madow correction |
 | `dp_equity()` | Group counts, bounds on the share ever treated, standardized mean differences |
-| `dp_audit()` | All of the above in one call, plus the share treated in each period with bounds over all at-risk patients |
+| `dp_audit()` | The descriptive tools in one call (descriptors, initiation, persistence, entropy, group comparison), plus the share treated in each period with bounds over all at-risk patients. `dp_discontinuation()`, `dp_sensitivity()`, and `dp_ipw()` are called separately |
 
 ### Persistence and its two benchmarks
 

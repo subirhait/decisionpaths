@@ -1,0 +1,137 @@
+---
+title: "Getting started with decisionpaths"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Getting started with decisionpaths}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 6, fig.height = 3.5)
+has_survival <- requireNamespace("survival", quietly = TRUE)
+has_ggplot2  <- requireNamespace("ggplot2", quietly = TRUE)
+knitr::opts_chunk$set(eval = has_survival)
+```
+
+This vignette walks through one analysis from start to finish. The data come
+from a randomized trial of rhDNase in cystic fibrosis, which ships with the
+**survival** package as `rhDNase`. Patients were followed for about 169 days.
+The outcome here is a treatment decision: whether a patient received
+intravenous (IV) antibiotics for a lung exacerbation. Each row of `rhDNase` is
+one IV course, with its first and last day counted from the patient's entry.
+
+The questions are the ones the package is built for. Who received IV
+antibiotics, when did they start, how long did a course last, and did the two
+trial arms differ? Follow-up is short for some patients, so the analysis has
+to separate "not treated" from "not observed".
+
+## 1. From treatment episodes to person-periods
+
+```{r}
+library(decisionpaths)
+rh <- survival::rhDNase
+
+followup <- unique(data.frame(
+  pid   = rh$id,
+  entry = 0,
+  exit  = as.numeric(rh$end.dt - rh$entry.dt),
+  arm   = ifelse(rh$trt == 1, "rhDNase", "placebo")
+))
+episodes <- rh[!is.na(rh$ivstart), c("id", "ivstart", "ivstop")]
+names(episodes)[1] <- "pid"
+
+pp <- dp_from_episodes(episodes, followup, id = "pid",
+                       start = "ivstart", stop = "ivstop",
+                       entry = "entry", exit = "exit",
+                       period = 14, n_periods = 12)
+head(pp)
+```
+
+Each patient now has 12 periods of 14 days. A period is treated when any day
+of it falls inside an IV course. Periods after a patient's last day are
+`NA`, because the trial does not tell us what happened then.
+
+```{r}
+dp <- dp_build(pp, pid, period, treated, group = arm, eligible = eligible)
+dp
+```
+
+## 2. Who was ever treated?
+
+A patient with an observed IV course was treated. A patient followed for all
+12 periods without one was never treated. A patient who left early without a
+course is unknown. The share ever treated is therefore an interval.
+
+```{r}
+eq <- dp_equity(dp, ref = "placebo")
+eq$summary[, c("arm", "n", "n_assigned", "n_never", "n_unknown",
+               "prop_ever_lower", "prop_ever_upper", "prop_ever_known")]
+```
+
+`prop_ever_known` uses only patients whose status is known. It equals the
+true share only if early leavers resemble those who stayed.
+
+## 3. When did treatment start?
+
+`dp_initiation()` gives the cumulative incidence of a first IV course, with
+staggered entry and censoring at the end of follow-up.
+
+```{r}
+ini <- dp_initiation(dp)
+ini
+```
+
+```{r, eval = has_survival && has_ggplot2}
+plot(ini)
+```
+
+The estimate is the Kaplan-Meier estimate with time counted in periods. If
+follow-up had ended
+by death, the deaths would go in `competing` and the result would be the
+Aalen-Johansen cumulative incidence instead.
+
+## 4. How long did a course last?
+
+`dp_discontinuation()` starts the clock at a patient's first treated period
+and counts periods until treatment stops. A `grace` of one period allows one
+untreated period between treated ones.
+
+```{r}
+dp_discontinuation(dp, grace = 0)
+dp_discontinuation(dp, grace = 1)
+```
+
+## 5. How much do the unknown patients matter?
+
+The two arms differ in the share ever treated, but each share is an interval.
+`dp_sensitivity()` asks how different the unknown patients would have to be
+for the difference to vanish. Its parameter `delta` is an odds ratio: the
+odds of treatment in an unknown period relative to a known period in the
+same arm and period. `delta = 1` means unknown periods look like known ones.
+
+```{r}
+s <- dp_sensitivity(dp, measure = "ever", contrast = "group", ref = "placebo")
+s
+```
+
+Here no value of `delta` removes the difference. Only nine patients have
+unknown status, so even the bounds, which let every unknown period be
+treated in one arm and untreated in the other, keep the rhDNase arm below
+placebo. With more unknown periods, the tipping points show how strong a
+departure the conclusion can survive.
+
+## 6. The full audit
+
+`dp_audit()` collects the share treated in each period with its bounds,
+per-patient descriptors, initiation, persistence of treatment status, path
+entropy, and the group comparison.
+
+```{r}
+au <- dp_audit(dp)
+au$prevalence
+```
+
+The companion vignette, `vignette("incomplete-followup")`, shows on simulated
+data how the bounds, the sensitivity analysis, inverse-probability weights,
+and competing events behave when the truth is known.
