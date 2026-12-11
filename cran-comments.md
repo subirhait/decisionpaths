@@ -22,9 +22,14 @@ NEWS.md.
 0 errors | 0 warnings | 1 note
 
 * checking CRAN incoming feasibility ... NOTE
-  Days since last update: 6
 
-  This update follows 0.3.0 closely for the reason given above.
+  Possibly misspelled words in DESCRIPTION: Aalen, Johansen, Ratitch.
+  These are author names in method references (the Aalen-Johansen
+  estimator; Ratitch et al., 2013, cited with its DOI). They are spelled
+  correctly.
+
+  Days since last update: this update follows 0.3.0 closely because
+  0.3.0 had no vignette (see above).
 
 ## Reverse dependencies
 
