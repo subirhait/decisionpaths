@@ -58,7 +58,10 @@ it. The attributes \code{n_first_missing}, \code{n_censored_gap}, and
 With hazard \eqn{h_j = d_j / n_j} at wave \eqn{j} (initiations over units
 at risk), the cumulative incidence is \eqn{F_j = 1 - \prod_{s \le j}(1 -
 h_s)}. Pointwise intervals use Greenwood's variance on the log(-log)
-scale of \eqn{1 - F_j}.
+scale of \eqn{1 - F_j}. At waves before any unit of the group has
+entered the risk set, or after the risk set has emptied, \eqn{F_j} is
+not estimable and is \code{NA}; a group in which no unit contributes an
+evaluable at-risk wave is \code{NA} throughout, not zero.
 
 Two cautions. A unit treated in its first at-risk period may have started
 within that period or may already have been on treatment at entry; the

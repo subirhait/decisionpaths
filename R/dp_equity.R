@@ -9,10 +9,13 @@
 #' days).
 #'
 #' \strong{Ever assigned.} Each unit is \code{assigned} (an observed
-#' decision = 1), \code{never} (all scheduled waves observed, all 0), or
-#' \code{unknown} (no observed 1 but at least one missing wave; see
-#' \code{\link{dp_describe}}). A unit with missing waves cannot be counted as
-#' never assigned. Over the scheduled audit window, the share of the group
+#' decision = 1), \code{never} (all at-risk waves observed, all 0),
+#' \code{unknown} (no observed 1 but at least one missing at-risk wave), or
+#' \code{not_at_risk} (no at-risk wave; see \code{\link{dp_describe}}). A
+#' unit with missing waves cannot be counted as never assigned. Units not at
+#' risk in any wave are left out of the shares: the denominator is
+#' \code{n_eligible}, the units with at least one at-risk wave, as in
+#' \code{\link{dp_sensitivity}}. Over the scheduled audit window, the share of the group
 #' ever assigned therefore lies between \code{prop_ever_lower} (all unknown
 #' units never assigned) and \code{prop_ever_upper} (all unknown units
 #' assigned). \code{prop_ever_known} is the share among units whose status is
@@ -29,7 +32,9 @@
 #' @return A list of class \code{dp_equity} with components:
 #' \describe{
 #'   \item{summary}{Tibble with one row per group: number of units
-#'     (\code{n}, the denominator); counts \code{n_assigned},
+#'     (\code{n}); units with at least one at-risk wave
+#'     (\code{n_eligible}, the denominator of the shares) and with none
+#'     (\code{n_not_at_risk}); counts \code{n_assigned},
 #'     \code{n_never}, and \code{n_unknown}; \code{prop_ever_lower},
 #'     \code{prop_ever_upper}, and \code{prop_ever_known}; mean dosage,
 #'     switching rate, onset, and duration; the DRI; and chance-corrected
@@ -104,17 +109,21 @@ dp_equity <- function(x, group = NULL, ref = NULL, gaps = c("skip", "break")) {
 
   summ <- do.call(rbind, lapply(levs, function(g) {
     sub <- desc[g_chr == g, ]
+    st  <- sub$ever_status
+    n_el <- sum(st != "not_at_risk")
+    n_as <- sum(st == "assigned"); n_nv <- sum(st == "never")
+    n_uk <- sum(st == "unknown")
     data.frame(
       group          = g,
       n              = nrow(sub),
-      n_assigned     = sum(sub$ever_status == "assigned"),
-      n_never        = sum(sub$ever_status == "never"),
-      n_unknown      = sum(sub$ever_status == "unknown"),
-      prop_ever_lower = mean(sub$ever_status == "assigned"),
-      prop_ever_upper = mean(sub$ever_status != "never"),
-      prop_ever_known = if (any(sub$ever_status != "unknown")) {
-        sum(sub$ever_status == "assigned") / sum(sub$ever_status != "unknown")
-      } else NA_real_,
+      n_eligible     = n_el,
+      n_not_at_risk  = nrow(sub) - n_el,
+      n_assigned     = n_as,
+      n_never        = n_nv,
+      n_unknown      = n_uk,
+      prop_ever_lower = if (n_el > 0) n_as / n_el else NA_real_,
+      prop_ever_upper = if (n_el > 0) (n_as + n_uk) / n_el else NA_real_,
+      prop_ever_known = if (n_as + n_nv > 0) n_as / (n_as + n_nv) else NA_real_,
       mean_dosage    = .m(sub$dosage),
       mean_switching = .m(sub$switching_rate),
       mean_onset     = .m(as.numeric(sub$onset)),
@@ -168,6 +177,11 @@ dp_equity <- function(x, group = NULL, ref = NULL, gaps = c("skip", "break")) {
 print.dp_equity <- function(x, ...) {
   cli::cli_h2("Equity Diagnostics by {x$group_var}")
   print(x$summary, n = Inf, width = Inf)
+  if ("n_not_at_risk" %in% names(x$summary) && any(x$summary$n_not_at_risk > 0)) {
+    cli::cli_alert_info(
+      "{sum(x$summary$n_not_at_risk)} unit(s) are not at risk in any wave and are left out of the shares ever assigned."
+    )
+  }
   if (any(x$summary$n_unknown > 0)) {
     cli::cli_alert_info(
       "{sum(x$summary$n_unknown)} unit(s) have missing waves and no observed assignment; the share ever assigned is bounded by prop_ever_lower and prop_ever_upper."

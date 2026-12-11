@@ -234,17 +234,24 @@ test_that("discontinuation matches a hand calculation", {
 })
 
 test_that("the unknown-period scenarios are not bounds", {
-  # two patients: the scenarios change the risk sets, so the curves cross
-  d  <- data.frame(id = rep(1:2, each = 3), t = rep(1:3, 2),
-                   y = c(1, NA, 0,   1, 1, NA))
+  # the scenarios change the risk sets, so "censor" can lie outside the
+  # other two at a time where every curve is estimable
+  d  <- data.frame(id = rep(1:3, each = 4), t = rep(1:4, 3),
+                   y = c(1, 1, 1, 1,   NA, 1, 1, 0,   1, 1, NA, 0))
   dp <- suppressMessages(dp_build(d, id, t, y))
   st <- dp_discontinuation(dp, unknown = "stop")$on_treatment
   ce <- dp_discontinuation(dp, unknown = "censor")$on_treatment
   co <- dp_discontinuation(dp, unknown = "continue")$on_treatment
-  expect_equal(st, c(0.5, 0))
-  expect_equal(ce, c(1, 1))
-  expect_equal(co, c(1, 0.5))
-  expect_false(all(st <= ce & ce <= co))
+  expect_equal(st, c(1, 1 / 3, 1 / 3))
+  expect_equal(ce, c(1, 1 / 2, 1 / 2))
+  expect_equal(co, c(1, 2 / 3, 1 / 3))
+  expect_true(ce[3] > max(st[3], co[3]))
+  # where no unit is followed, the curve is NA, not carried forward
+  d2 <- data.frame(id = rep(1:2, each = 3), t = rep(1:3, 2),
+                   y = c(1, NA, 0,   1, 1, NA))
+  ce2 <- dp_discontinuation(suppressMessages(dp_build(d2, id, t, y)),
+                            unknown = "censor")$on_treatment
+  expect_equal(ce2, c(1, NA))
 })
 
 test_that("discontinuation agrees with survival::survfit", {
@@ -269,7 +276,10 @@ test_that("discontinuation agrees with survival::survfit", {
   }
   f  <- survival::survfit(survival::Surv(tt, st) ~ 1)
   ss <- summary(f, times = seq_len(Tn - 1), extend = TRUE)
-  expect_equal(r$on_treatment, ss$surv, tolerance = 1e-10)
+  ok <- r$n_risk > 0
+  expect_equal(r$on_treatment[ok], ss$surv[ok], tolerance = 1e-10)
+  # beyond the last follow-up survfit carries the value forward; we do not
+  expect_true(all(is.na(r$on_treatment[!ok])))
 })
 
 test_that("grace in dp_from_episodes joins episodes across short gaps", {
@@ -347,4 +357,40 @@ test_that("dp_ipw bootstraps, uses derived variables, and validates input", {
   expect_error(dp_ipw(dp, rx ~ severe, covariates = z$cov), "one-sided")
   bad <- z$cov; bad$severe[1] <- NA
   expect_error(dp_ipw(dp, ~ severe, covariates = bad, B = 0), "missing covariates")
+})
+
+test_that("a bound that reaches zero is a tipping point; a touch is not a crossing", {
+  f <- function(d) max(0, 3 - d)            # positive below 3, zero from 3 on
+  h <- decisionpaths:::.dp_first_hit(function(d) f(d) <= 0)
+  expect_equal(h, 3, tolerance = 1e-6)
+  r <- decisionpaths:::.dp_roots(f)          # no change of sign
+  expect_equal(r$status, "no crossing in range")
+  expect_equal(decisionpaths:::.dp_first_hit(function(d) TRUE), 1)
+  expect_true(is.na(decisionpaths:::.dp_first_hit(function(d) FALSE)))
+  # a genuine sign change is still found
+  expect_equal(decisionpaths:::.dp_roots(function(d) 3 - d)$roots, 3, tolerance = 1e-6)
+})
+
+test_that("a contrast that only approaches zero has no crossing", {
+  # A: every patient treated; B: one treated, one with four unknown periods.
+  # A - B is positive for every finite delta and tends to 0.
+  d  <- data.frame(id = rep(1:4, each = 4), t = rep(1:4, 4),
+                   g = rep(c("A", "A", "B", "B"), each = 4),
+                   y = c(1, 0, 0, 0,   1, 1, 0, 0,   1, 0, 0, 0,   NA, NA, NA, NA))
+  dp <- suppressMessages(dp_build(d, id, t, y, group = g))
+  tp <- dp_sensitivity(dp, measure = "ever", contrast = "group", ref = "B")$tipping
+  expect_true(all(is.na(tp$tipping_delta)))
+  expect_true(all(tp$status %in% c("no crossing in range")))
+  # the dependence bounds genuinely include zero already at delta = 1
+  expect_true(all(tp$dependence_tipping_delta == 1))
+})
+
+test_that("dp_ipw stops when the observation model would drop rows", {
+  z  <- .ipw_sim(5, n = 40)
+  z$cov$x <- rep(c(-1, 2), length.out = nrow(z$cov))   # log(x) undefined for half
+  dp <- suppressMessages(dp_build(z$d, id, wave, rx))
+  expect_error(suppressWarnings(dp_ipw(dp, ~ log(x), covariates = z$cov, B = 0)),
+               "could not be fitted")
+  z$cov$x <- rep(c(0.5, 2), length.out = nrow(z$cov))
+  expect_s3_class(dp_ipw(dp, ~ log(x), covariates = z$cov, B = 0), "dp_ipw")
 })

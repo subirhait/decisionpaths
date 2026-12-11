@@ -36,10 +36,16 @@ to it. Default \code{NULL} (no trimming).}
 \value{
 A tibble of class \code{dp_ipw} with one row per group and wave:
 \code{n_risk}, \code{n_observed}, \code{observed_share},
-\code{ipw_share}, \code{lower}, \code{upper}, \code{bound_lower}, and
-\code{bound_upper}. The attribute \code{model} holds the fitted
-\code{glm}; \code{max_weight} the largest weight used;
-\code{diagnostics} the positivity and fit checks described above.
+\code{ipw_share}, \code{lower}, \code{upper}, \code{ess} (the
+effective sample size of the weights, \eqn{(\sum w)^2 / \sum w^2}),
+\code{n_boot} (bootstrap replicates behind the interval),
+\code{bound_lower}, and \code{bound_upper}. The attribute
+\code{model} holds the fitted \code{glm}; \code{max_weight} the
+largest weight used; \code{diagnostics} the positivity and fit checks
+described above, the number of trimmed weights and the largest weight
+before trimming, and the numbers of bootstrap replicates that
+succeeded and failed (a replicate fails when the observation model
+cannot be refitted to it).
 }
 \description{
 The observed share treated in a wave is unbiased only if periods with a

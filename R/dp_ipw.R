@@ -49,10 +49,16 @@
 #'
 #' @return A tibble of class \code{dp_ipw} with one row per group and wave:
 #'   \code{n_risk}, \code{n_observed}, \code{observed_share},
-#'   \code{ipw_share}, \code{lower}, \code{upper}, \code{bound_lower}, and
-#'   \code{bound_upper}. The attribute \code{model} holds the fitted
-#'   \code{glm}; \code{max_weight} the largest weight used;
-#'   \code{diagnostics} the positivity and fit checks described above.
+#'   \code{ipw_share}, \code{lower}, \code{upper}, \code{ess} (the
+#'   effective sample size of the weights, \eqn{(\sum w)^2 / \sum w^2}),
+#'   \code{n_boot} (bootstrap replicates behind the interval),
+#'   \code{bound_lower}, and \code{bound_upper}. The attribute
+#'   \code{model} holds the fitted \code{glm}; \code{max_weight} the
+#'   largest weight used; \code{diagnostics} the positivity and fit checks
+#'   described above, the number of trimmed weights and the largest weight
+#'   before trimming, and the numbers of bootstrap replicates that
+#'   succeeded and failed (a replicate fails when the observation model
+#'   cannot be refitted to it).
 #'
 #' @references
 #' Robins, J. M., Rotnitzky, A., & Zhao, L. P. (1995). Analysis of
@@ -141,23 +147,38 @@ dp_ipw <- function(x, formula, covariates = NULL, by = NULL, B = 200,
 
   .fit <- function(d, quiet = TRUE) {
     warns <- character(0)
-    m <- withCallingHandlers(
-      stats::glm(fml, family = stats::binomial(), data = d),
+    m <- tryCatch(withCallingHandlers(
+      stats::glm(fml, family = stats::binomial(), data = d, na.action = stats::na.fail),
       warning = function(w) {
         warns <<- c(warns, conditionMessage(w))
         if (quiet) invokeRestart("muffleWarning")
+      }),
+      error = function(e) {
+        cli::cli_abort(c(
+          "The observation model could not be fitted to every at-risk period.",
+          "x" = conditionMessage(e),
+          "i" = "Check that every term in {.arg formula} is finite for all rows (for example, {.code log(x)} needs {.code x > 0})."
+        ), call = NULL)
       })
     pi <- stats::fitted(m)
-    w <- ifelse(d$.obs == 1L, 1 / pi, 0)
-    if (!is.null(trim)) w <- pmin(w, trim)
-    est <- do.call(rbind, lapply(levs, function(g) {
-      s <- d$.grp == g & !is.na(d$.grp)
-      vapply(seq_len(Tn), function(k) {
+    if (length(pi) != nrow(d)) {
+      cli::cli_abort("The observation model dropped {nrow(d) - length(pi)} row(s); weights would not match the records.", call = NULL)
+    }
+    w_raw <- ifelse(d$.obs == 1L, 1 / pi, 0)
+    w <- if (!is.null(trim)) pmin(w_raw, trim) else w_raw
+    est <- ess <- matrix(NA_real_, length(levs), Tn)
+    for (gi in seq_along(levs)) {
+      s <- d$.grp == levs[gi] & !is.na(d$.grp)
+      for (k in seq_len(Tn)) {
         r <- s & d$.k == k & d$.obs == 1L
-        if (!any(r)) NA_real_ else sum(w[r] * d$.y[r]) / sum(w[r])
-      }, numeric(1))
-    }))
-    list(model = m, est = est, maxw = max(w), pi = pi, w = w[d$.obs == 1L],
+        if (!any(r)) next
+        est[gi, k] <- sum(w[r] * d$.y[r]) / sum(w[r])
+        ess[gi, k] <- sum(w[r])^2 / sum(w[r]^2)
+      }
+    }
+    list(model = m, est = est, ess = ess, maxw = max(w),
+         maxw_raw = max(w_raw), n_trim = sum(w_raw > w),
+         pi = pi, w = w[d$.obs == 1L],
          warnings = unique(warns), converged = isTRUE(m$converged))
   }
   main <- .fit(dat, quiet = TRUE)
@@ -166,22 +187,36 @@ dp_ipw <- function(x, formula, covariates = NULL, by = NULL, B = 200,
     n_prob_below_0.05 = sum(main$pi < 0.05),
     weights = stats::quantile(main$w, c(0, 0.5, 0.9, 0.99, 1), names = TRUE),
     converged = main$converged,
-    warnings = main$warnings)
+    warnings = main$warnings,
+    n_weights_trimmed = main$n_trim,
+    max_weight_untrimmed = main$maxw_raw,
+    n_boot_success = NA_integer_,
+    n_boot_failed = NA_integer_,
+    bootstrap_success_rate = NA_real_)
 
   lo <- up <- matrix(NA_real_, length(levs), Tn)
+  n_used <- matrix(0L, length(levs), Tn)
   if (B > 0) {
     rows_by_unit <- split(seq_len(nrow(dat)), dat$.unit)
     units <- as.integer(names(rows_by_unit))
     reps <- array(NA_real_, c(length(levs), Tn, B))
+    failed <- logical(B)
     for (b in seq_len(B)) {
       pick <- sample(units, length(units), replace = TRUE)
       rr <- unlist(rows_by_unit[as.character(pick)], use.names = FALSE)
-      reps[, , b] <- tryCatch(.fit(dat[rr, , drop = FALSE])$est,
-                              error = function(e) matrix(NA_real_, length(levs), Tn))
+      fb <- tryCatch(.fit(dat[rr, , drop = FALSE])$est, error = function(e) NULL)
+      if (is.null(fb)) failed[b] <- TRUE else reps[, , b] <- fb
     }
+    diag$n_boot_success <- sum(!failed)
+    diag$n_boot_failed  <- sum(failed)
+    diag$bootstrap_success_rate <- mean(!failed)
+    n_used <- apply(!is.na(reps), c(1, 2), sum)
+    if (length(levs) == 1L) n_used <- matrix(n_used, 1)
     a <- (1 - conf) / 2
-    lo <- apply(reps, c(1, 2), stats::quantile, probs = a, na.rm = TRUE)
-    up <- apply(reps, c(1, 2), stats::quantile, probs = 1 - a, na.rm = TRUE)
+    .q <- function(v, p) if (sum(!is.na(v)) < 2L) NA_real_ else
+      stats::quantile(v, probs = p, na.rm = TRUE, names = FALSE)
+    lo <- apply(reps, c(1, 2), .q, p = a)
+    up <- apply(reps, c(1, 2), .q, p = 1 - a)
     if (length(levs) == 1L) { lo <- matrix(lo, 1); up <- matrix(up, 1) }
   }
 
@@ -194,6 +229,7 @@ dp_ipw <- function(x, formula, covariates = NULL, by = NULL, B = 200,
     data.frame(group = g, time = gr$schedule, n_risk = n_risk, n_observed = n_obs,
                observed_share = ifelse(n_obs > 0, n_pos / pmax(n_obs, 1), NA_real_),
                ipw_share = main$est[gi, ], lower = lo[gi, ], upper = up[gi, ],
+               ess = main$ess[gi, ], n_boot = n_used[gi, ],
                bound_lower = ifelse(n_risk > 0, n_pos / pmax(n_risk, 1), NA_real_),
                bound_upper = ifelse(n_risk > 0, (n_pos + n_risk - n_obs) / pmax(n_risk, 1), NA_real_))
   }))
@@ -225,6 +261,12 @@ print.dp_ipw <- function(x, ...) {
       cli::cli_alert_warning("{dg$n_prob_below_0.05} at-risk period(s) have a fitted probability of being recorded below 0.05 (smallest {format(signif(dg$min_prob_observed, 2))}). Weights may be unstable; consider {.arg trim} or a simpler model.")
     }
     if (!isTRUE(dg$converged)) cli::cli_alert_warning("The observation model did not converge.")
+    if (!is.null(dg$n_boot_failed) && !is.na(dg$n_boot_failed) && dg$n_boot_failed > 0) {
+      cli::cli_alert_warning("{dg$n_boot_failed} of {dg$n_boot_success + dg$n_boot_failed} bootstrap replicate(s) failed to refit; the intervals use the {dg$n_boot_success} that succeeded.")
+    }
+    if (!is.null(dg$n_weights_trimmed) && dg$n_weights_trimmed > 0) {
+      cli::cli_alert_info("{dg$n_weights_trimmed} weight(s) trimmed; largest weight before trimming {format(signif(dg$max_weight_untrimmed, 3))}.")
+    }
     for (w in dg$warnings) cli::cli_alert_warning("Model fit: {w}")
   }
   cli::cli_alert_info("Valid if observation depends only on the modelled covariates and the model is correct. Bounds (bound_lower, bound_upper) hold without that assumption.")

@@ -22,7 +22,9 @@ the group variable supplied to \code{\link{dp_build}}.}
 A list of class \code{dp_equity} with components:
 \describe{
 \item{summary}{Tibble with one row per group: number of units
-(\code{n}, the denominator); counts \code{n_assigned},
+(\code{n}); units with at least one at-risk wave
+(\code{n_eligible}, the denominator of the shares) and with none
+(\code{n_not_at_risk}); counts \code{n_assigned},
 \code{n_never}, and \code{n_unknown}; \code{prop_ever_lower},
 \code{prop_ever_upper}, and \code{prop_ever_known}; mean dosage,
 switching rate, onset, and duration; the DRI; and chance-corrected
@@ -44,10 +46,13 @@ only over units with an observed decision = 1 (Date onsets are compared in
 days).
 
 \strong{Ever assigned.} Each unit is \code{assigned} (an observed
-decision = 1), \code{never} (all scheduled waves observed, all 0), or
-\code{unknown} (no observed 1 but at least one missing wave; see
-\code{\link{dp_describe}}). A unit with missing waves cannot be counted as
-never assigned. Over the scheduled audit window, the share of the group
+decision = 1), \code{never} (all at-risk waves observed, all 0),
+\code{unknown} (no observed 1 but at least one missing at-risk wave), or
+\code{not_at_risk} (no at-risk wave; see \code{\link{dp_describe}}). A
+unit with missing waves cannot be counted as never assigned. Units not at
+risk in any wave are left out of the shares: the denominator is
+\code{n_eligible}, the units with at least one at-risk wave, as in
+\code{\link{dp_sensitivity}}. Over the scheduled audit window, the share of the group
 ever assigned therefore lies between \code{prop_ever_lower} (all unknown
 units never assigned) and \code{prop_ever_upper} (all unknown units
 assigned). \code{prop_ever_known} is the share among units whose status is

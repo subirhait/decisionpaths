@@ -102,10 +102,11 @@
   n_distinct <- length(unique(S_null))
   if (n_distinct == 1L) {
     out$note <- paste(
-      "The unit and wave totals leave no room to reorder assignments:",
-      "every matrix with these margins has the same number of switches.",
-      "The schedule alone explains the paths, so persistence beyond the",
-      "rollout cannot be assessed."
+      "No variation in the number of switches was detected in the simulated",
+      "null draws: the unit and wave totals appear to leave little or no room",
+      "to reorder assignments, so persistence beyond the rollout cannot be",
+      "assessed. (The draws come from a Markov chain and cannot prove that",
+      "no other arrangement exists.)"
     )
     return(out)
   }

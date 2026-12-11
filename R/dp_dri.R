@@ -38,12 +38,16 @@
 #' \eqn{1 - S / E_0[S]}{1 - S / E0[S]}, where \eqn{S} is the observed total of
 #' switches and \eqn{E_0[S]}{E0[S]} its mean under the null; the one-sided
 #' Monte Carlo p-value is the share of null draws with at most \eqn{S}
-#' switches. Positive values mean assignments cluster within units beyond
+#' switches. The null draws are successive states of a Markov chain after a
+#' burn-in, so they are correlated rather than independent exact samples;
+#' the p-value is therefore approximate, not an exact conditional test, and
+#' a larger \code{n_sim} gives a more reliable value. Positive values mean assignments cluster within units beyond
 #' what unit dosage and the common schedule imply. The benchmark uses units
 #' observed at every scheduled wave, and units assigned at none or all of the
 #' waves carry no ordering information. When the two sets of totals leave no
-#' room to reorder assignments (as in the common-rollout example), the
-#' estimate is \code{NA} and the result says so.
+#' room to reorder assignments (as in the common-rollout example), no
+#' variation is detected in the null draws, the estimate is \code{NA}, and
+#' the result says so.
 #'
 #' @param x A \code{decision_path} object from \code{\link{dp_build}}.
 #' @param by Optional character string naming a group variable for stratified

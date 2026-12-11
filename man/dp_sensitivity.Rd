@@ -40,7 +40,7 @@ waves.}
 
 \item{delta}{Positive odds ratios to evaluate. \code{0} and \code{Inf}
 are allowed and give the bounds. Default \code{2^seq(-4, 4, by =
-0.25)}.}
+  0.25)}.}
 }
 \value{
 A list of class \code{dp_sensitivity} with \code{grid} (a tibble
@@ -68,7 +68,9 @@ be treated with probability \eqn{p_{gj}(\delta)}, where
 \log \delta}
 and \eqn{\hat p_{gj} = (n^{+}_{gj} + 0.5) / (n^{obs}_{gj} + 1)} is the
 observed share treated in that wave and group, with a continuity
-correction so that it is never 0 or 1. So \eqn{\delta} is an odds ratio:
+correction so that it is never 0 or 1. So \eqn{\delta = 1} uses this
+corrected share, which is close to but not exactly the raw observed
+proportion in small cells. \eqn{\delta} is an odds ratio:
 the odds of treatment in an unknown period relative to a known period in
 the same wave and group. \eqn{\delta = 1} says unknown periods are like
 known ones (missing at random within wave and group), \eqn{\delta \to 0}
@@ -82,6 +84,8 @@ units treated in a wave, \eqn{(n^{+} + n^{?} p) / n^{risk}}.
 window: a unit with an observed treated period counts 1, a unit whose
 at-risk periods are all observed and untreated counts 0, and any other
 unit counts \eqn{1 - \prod_j (1 - p_{gj})} over its unknown periods.
+Units with no at-risk period are left out of the denominator, as in
+\code{\link{dp_equity}}.
 This product assumes that, given \eqn{\delta}, a unit's unknown periods
 are treated independently of one another. Treatment in one period often
 makes treatment in the next more likely, so for \code{"ever"} the grid
@@ -105,9 +109,12 @@ the contrast at once: for a positive contrast the first term uses
 that removes the contrast. The other paths set both \eqn{\delta}s equal,
 vary only the first term (the reference held at 1), or vary only the
 reference term. A contrast need not be monotone in \eqn{\delta}, so
-each path is scanned on a fine grid of \eqn{\log\delta} from -12 to
-12 and every sign change is reported (one row per crossing, numbered in
-\code{crossing}); a path can cross zero more than once. A tipping point
+each path is scanned on a grid of 481 values of \eqn{\log\delta} from
+-12 to 12, every sign change detected between neighbouring grid values
+is refined by root finding, and each is reported (one row per detected
+crossing, numbered in \code{crossing}); a path can cross zero more than
+once. Two crossings closer together than the grid spacing (0.05 on the
+log scale), or crossings outside the search range, are not detected. A tipping point
 far from 1 means a conclusion holds unless unknown periods differ
 strongly from known ones. The column \code{status} says
 \code{"crossing"}, \code{"no crossing in range"} (the contrast keeps its

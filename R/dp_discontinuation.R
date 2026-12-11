@@ -32,7 +32,11 @@
 #'
 #' With \eqn{d_t} discontinuations among \eqn{n_t} units still followed at
 #' time \eqn{t}, the share on treatment is \eqn{S_t = \prod_{s \le t}(1 -
-#' d_s / n_s)}, with Greenwood intervals on the log(-log) scale.
+#' d_s / n_s)}, with Greenwood intervals on the log(-log) scale. Where no
+#' unit is still followed (\eqn{n_t = 0}), \eqn{S_t} is not estimable and
+#' is \code{NA}, rather than carried forward: the data say nothing about
+#' persistence beyond the last period anyone was followed. A group with no
+#' starters therefore has \code{NA} throughout, not a persistence of 1.
 #'
 #' @param x A \code{decision_path} object from \code{\link{dp_build}}.
 #' @param by Optional group variable name. Defaults to \code{x$group_var}.
@@ -145,6 +149,9 @@ dp_discontinuation <- function(x, by = NULL, grace = 0,
     ok <- !is.na(se)
     lw[ok] <- S[ok]^exp(z * se[ok])
     up[ok] <- S[ok]^exp(-z * se[ok])
+    # no unit followed this long (or no starter at all): not estimable
+    na <- n_t == 0
+    S[na] <- NA_real_; lw[na] <- NA_real_; up[na] <- NA_real_
     data.frame(time_since_start = tt, n_risk = n_t, n_event = d_t,
                n_censor = c_t, on_treatment = S, lower = lw, upper = up)
   }
@@ -182,13 +189,19 @@ print.dp_discontinuation <- function(x, ...) {
   gv  <- attr(x, "group_var")
   key <- if (is.null(gv)) rep("all", nrow(x)) else as.character(x[[gv]])
   lines <- vapply(unique(key), function(g) {
-    r <- which(key == g)
-    med <- r[x$on_treatment[r] <= 0.5][1]
-    sprintf("%-12s on treatment after %d period(s): %.3f (%.3f to %.3f); median %s; %d stops",
-            g, x$time_since_start[r[length(r)]], x$on_treatment[r[length(r)]],
-            x$lower[r[length(r)]], x$upper[r[length(r)]],
+    r  <- which(key == g)
+    rs <- r[!is.na(x$on_treatment[r])]
+    if (!length(rs)) {
+      return(sprintf("%-12s not estimable: no starters in this group", g))
+    }
+    last <- rs[length(rs)]
+    med <- rs[x$on_treatment[rs] <= 0.5][1]
+    sprintf("%-12s on treatment after %d period(s): %.3f (%.3f to %.3f); median %s; %d stops%s",
+            g, x$time_since_start[last], x$on_treatment[last],
+            x$lower[last], x$upper[last],
             if (is.na(med)) "not reached" else paste(x$time_since_start[med], "period(s)"),
-            sum(x$n_event[r]))
+            sum(x$n_event[r]),
+            if (last < r[length(r)]) "; no one followed longer" else "")
   }, character(1))
   cli::cli_verbatim(lines)
   cli::cli_alert_info("{attr(x, 'n_starters')} starter(s); {attr(x, 'n_uncertain_start')} with an unknown period before their first observed treated period.")
@@ -208,6 +221,8 @@ plot.dp_discontinuation <- function(x, ...) {
   gv <- attr(x, "group_var")
   df <- as.data.frame(unclass(x))
   df$grp <- if (is.null(gv)) "all" else as.character(df[[gv]])
+  df <- df[!is.na(df$on_treatment), , drop = FALSE]
+  if (!nrow(df)) cli::cli_abort("Nothing to plot: no group has starters.")
   start <- unique(df[, "grp", drop = FALSE])
   start <- cbind(start, time_since_start = 0, on_treatment = 1, lower = 1, upper = 1)
   df <- rbind(df[, names(start)], start)

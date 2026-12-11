@@ -21,7 +21,10 @@
 #' With hazard \eqn{h_j = d_j / n_j} at wave \eqn{j} (initiations over units
 #' at risk), the cumulative incidence is \eqn{F_j = 1 - \prod_{s \le j}(1 -
 #' h_s)}. Pointwise intervals use Greenwood's variance on the log(-log)
-#' scale of \eqn{1 - F_j}.
+#' scale of \eqn{1 - F_j}. At waves before any unit of the group has
+#' entered the risk set, or after the risk set has emptied, \eqn{F_j} is
+#' not estimable and is \code{NA}; a group in which no unit contributes an
+#' evaluable at-risk wave is \code{NA} throughout, not zero.
 #'
 #' Two cautions. A unit treated in its first at-risk period may have started
 #' within that period or may already have been on treatment at entry; the
@@ -188,12 +191,18 @@ dp_initiation <- function(x, by = NULL, new_users = FALSE, conf = 0.95,
     ok <- !is.na(se_ll)
     lw[ok] <- 1 - S[ok]^exp(-z * se_ll[ok])
     up[ok] <- 1 - S[ok]^exp(z * se_ll[ok])
+    # waves before anyone enters the risk set, or after the risk set has
+    # emptied, carry no information: NA, not a carried-forward value
+    sup <- cumsum(n_j > 0) > 0 & rev(cumsum(rev(n_j > 0))) > 0
+    F1 <- est$F1; F2 <- est$F2
+    F1[!sup] <- NA_real_; F2[!sup] <- NA_real_
+    lw[!sup] <- NA_real_; up[!sup] <- NA_real_
     out <- data.frame(time_idx = wv, n_risk = n_j, n_event = d1,
                       n_censor = c_j, hazard = ifelse(n_j > 0, d1 / pmax(n_j, 1), NA_real_),
-                      cum_inc = est$F1, lower = lw, upper = up)
+                      cum_inc = F1, lower = lw, upper = up)
     if (has_cmp) {
       out$n_competing   <- d2
-      out$cum_competing <- est$F2
+      out$cum_competing <- F2
     }
     out
   }
@@ -300,9 +309,15 @@ print.dp_initiation <- function(x, ...) {
   cli::cli_h2(if (isTRUE(attr(x, "competing"))) "Cumulative incidence of initiation (Aalen-Johansen, competing events)" else "Cumulative incidence of initiation")
   gv  <- attr(x, "group_var")
   key <- if (is.null(gv)) rep("all", nrow(x)) else as.character(x[[gv]])
-  last <- tapply(seq_len(nrow(x)), key, function(r) r[length(r)])
+  last <- tapply(seq_len(nrow(x)), key, function(r) {
+    r <- r[!is.na(x$cum_inc[r])]
+    if (length(r)) r[length(r)] else NA_integer_
+  })
   lines <- vapply(names(last), function(g) {
     r <- last[[g]]
+    if (is.na(r)) {
+      return(sprintf("%-12s not estimable: no unit with an evaluable at-risk wave", g))
+    }
     txt <- sprintf("%-12s %.3f (%.3f to %.3f) by %s; %d initiations",
             g, x$cum_inc[r], x$lower[r], x$upper[r], format(x$time[r]),
             sum(x$n_event[key == g]))
@@ -339,6 +354,8 @@ plot.dp_initiation <- function(x, ...) {
   gv <- attr(x, "group_var")
   df <- as.data.frame(unclass(x))
   df$grp <- if (is.null(gv)) "all" else as.character(df[[gv]])
+  df <- df[!is.na(df$cum_inc), , drop = FALSE]
+  if (!nrow(df)) cli::cli_abort("Nothing to plot: no group has an evaluable at-risk wave.")
   df$t <- as.numeric(df$time)
   p <- ggplot2::ggplot(df, ggplot2::aes(x = .data$t, y = .data$cum_inc,
                                         colour = .data$grp, fill = .data$grp)) +

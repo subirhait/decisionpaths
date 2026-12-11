@@ -16,10 +16,12 @@
 #'
 #' Whether a unit was ever assigned is classified as \code{"assigned"} (at
 #' least one observed decision = 1), \code{"never"} (every at-risk wave
-#' observed and all decisions 0), or \code{"unknown"} (no observed 1 but at
-#' least one missing at-risk wave). Waves where the unit was not at risk
-#' (see \code{eligible} in \code{\link{dp_build}}) do not make a unit
-#' unknown.
+#' observed and all decisions 0), \code{"unknown"} (no observed 1 but at
+#' least one missing at-risk wave), or \code{"not_at_risk"} (no at-risk wave
+#' at all). Waves where the unit was not at risk (see \code{eligible} in
+#' \code{\link{dp_build}}) do not make a unit unknown. Units that are not at
+#' risk in any wave are left out of every share of units in
+#' \code{\link{dp_equity}} and \code{\link{dp_sensitivity}}.
 #'
 #' @param x A \code{decision_path} object from \code{\link{dp_build}}.
 #' @param by Optional character string naming a group variable. Defaults to
@@ -38,8 +40,8 @@
 #'     (all of them unless \code{eligible} was given to \code{\link{dp_build}}).}
 #'   \item{n_observed}{Number of at-risk waves with an observed decision.}
 #'   \item{n_missing}{Number of at-risk waves without an observed decision.}
-#'   \item{ever_status}{\code{"assigned"}, \code{"never"}, or
-#'     \code{"unknown"}; see Details.}
+#'   \item{ever_status}{\code{"assigned"}, \code{"never"},
+#'     \code{"unknown"}, or \code{"not_at_risk"}; see Details.}
 #'   \item{treatment_count}{Number of waves with decision = 1.}
 #'   \item{dosage}{Proportion of non-missing waves with decision = 1.}
 #'   \item{switching_rate}{Share of counted transitions in which the decision
@@ -106,7 +108,9 @@ dp_describe <- function(x, by = NULL, gaps = c("skip", "break")) {
   n_ones <- as.numeric(stats[, "k"])
   n_elig <- as.integer(rowSums(gr$eligible))
   n_miss <- as.integer(rowSums(gr$eligible & is.na(M)))
-  ever   <- ifelse(n_ones > 0, "assigned", ifelse(n_miss == 0L, "never", "unknown"))
+  ever   <- ifelse(n_elig == 0L, "not_at_risk",
+            ifelse(n_ones > 0, "assigned",
+                   ifelse(n_miss == 0L, "never", "unknown")))
 
   out <- tibble::tibble(
     id              = gr$ids,
@@ -138,11 +142,14 @@ dp_describe <- function(x, by = NULL, gaps = c("skip", "break")) {
 #' @export
 print.dp_describe <- function(x, ...) {
   cli::cli_h2("Decision Path Descriptors")
-  st <- table(factor(x$ever_status, levels = c("assigned", "never", "unknown")))
+  st <- table(factor(x$ever_status,
+                     levels = c("assigned", "never", "unknown", "not_at_risk")))
   cli::cli_verbatim(c(
     sprintf("Units              : %d", nrow(x)),
     sprintf("Ever assigned      : %d assigned, %d never, %d unknown",
             st[["assigned"]], st[["never"]], st[["unknown"]]),
+    if (st[["not_at_risk"]] > 0)
+      sprintf("Not at risk        : %d unit(s) with no at-risk wave", st[["not_at_risk"]]),
     sprintf("Mean dosage        : %.3f", mean(x$dosage, na.rm = TRUE)),
     sprintf("Mean switching rate: %.3f (gaps = \"%s\")",
             mean(x$switching_rate, na.rm = TRUE), attr(x, "gaps") %||% "skip"),

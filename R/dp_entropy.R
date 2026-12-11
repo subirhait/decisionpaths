@@ -99,8 +99,10 @@ dp_entropy <- function(x, by = NULL, mutual_info = FALSE) {
     )
     names(path_df)[names(path_df) == "uid"] <- id_var
 
-    group_map           <- paths[!duplicated(paths[[id_var]]),
-                                 c(id_var, grp_var)]
+    ids_all             <- unique(paths[[id_var]])
+    group_map           <- data.frame(ids_all, .dp_unit_group(x, grp_var),
+                                      stringsAsFactors = FALSE)
+    names(group_map)    <- c(id_var, grp_var)
     group_map[[id_var]] <- as.character(group_map[[id_var]])
     path_df             <- merge(path_df, group_map, by = id_var, all.x = TRUE)
 

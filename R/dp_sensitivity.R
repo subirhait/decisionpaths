@@ -13,7 +13,9 @@
 #' \log \delta}
 #' and \eqn{\hat p_{gj} = (n^{+}_{gj} + 0.5) / (n^{obs}_{gj} + 1)} is the
 #' observed share treated in that wave and group, with a continuity
-#' correction so that it is never 0 or 1. So \eqn{\delta} is an odds ratio:
+#' correction so that it is never 0 or 1. So \eqn{\delta = 1} uses this
+#' corrected share, which is close to but not exactly the raw observed
+#' proportion in small cells. \eqn{\delta} is an odds ratio:
 #' the odds of treatment in an unknown period relative to a known period in
 #' the same wave and group. \eqn{\delta = 1} says unknown periods are like
 #' known ones (missing at random within wave and group), \eqn{\delta \to 0}
@@ -27,6 +29,8 @@
 #' window: a unit with an observed treated period counts 1, a unit whose
 #' at-risk periods are all observed and untreated counts 0, and any other
 #' unit counts \eqn{1 - \prod_j (1 - p_{gj})} over its unknown periods.
+#' Units with no at-risk period are left out of the denominator, as in
+#' \code{\link{dp_equity}}.
 #' This product assumes that, given \eqn{\delta}, a unit's unknown periods
 #' are treated independently of one another. Treatment in one period often
 #' makes treatment in the next more likely, so for \code{"ever"} the grid
@@ -50,9 +54,12 @@
 #' that removes the contrast. The other paths set both \eqn{\delta}s equal,
 #' vary only the first term (the reference held at 1), or vary only the
 #' reference term. A contrast need not be monotone in \eqn{\delta}, so
-#' each path is scanned on a fine grid of \eqn{\log\delta} from -12 to
-#' 12 and every sign change is reported (one row per crossing, numbered in
-#' \code{crossing}); a path can cross zero more than once. A tipping point
+#' each path is scanned on a grid of 481 values of \eqn{\log\delta} from
+#' -12 to 12, every sign change detected between neighbouring grid values
+#' is refined by root finding, and each is reported (one row per detected
+#' crossing, numbered in \code{crossing}); a path can cross zero more than
+#' once. Two crossings closer together than the grid spacing (0.05 on the
+#' log scale), or crossings outside the search range, are not detected. A tipping point
 #' far from 1 means a conclusion holds unless unknown periods differ
 #' strongly from known ones. The column \code{status} says
 #' \code{"crossing"}, \code{"no crossing in range"} (the contrast keeps its
@@ -295,27 +302,6 @@ dp_sensitivity <- function(x,
   # Returns the crossings and a status. A run of exact zeros between values
   # of opposite sign counts as one crossing (its midpoint); a zero touched
   # without a change of sign is not a crossing.
-  .roots <- function(fun, lo = -12, hi = 12, n = 481, tol = 1e-12) {
-    u <- seq(lo, hi, length.out = n)
-    v <- vapply(exp(u), fun, numeric(1))
-    ok <- !is.na(v)
-    if (!any(ok)) return(list(roots = numeric(0), status = "not computable"))
-    sg <- ifelse(abs(v) < tol, 0, sign(v))
-    if (all(sg[ok] == 0)) return(list(roots = numeric(0), status = "zero throughout range"))
-    nz <- which(ok & sg != 0)
-    out <- numeric(0)
-    if (length(nz) > 1L) for (k in seq_len(length(nz) - 1L)) {
-      i <- nz[k]; j <- nz[k + 1L]
-      if (sg[i] == sg[j]) next
-      if (j == i + 1L) {
-        out <- c(out, stats::uniroot(function(z) fun(exp(z)), c(u[i], u[j]), tol = 1e-9)$root)
-      } else {
-        out <- c(out, (u[i + 1L] + u[j - 1L]) / 2)   # run of zeros between them
-      }
-    }
-    list(roots = sort(unique(exp(out))),
-         status = if (length(out)) "crossing" else "no crossing in range")
-  }
   basis <- if (measure == "ever") "independence estimate" else "expected share"
   tipping <- do.call(rbind, lapply(comps, function(cm) {
     at1 <- unname(cm$f1(1) - cm$f0(1))
@@ -341,7 +327,7 @@ dp_sensitivity <- function(x,
       "first varied, reference at 1" = function(d) .dep_edge(d, 1),
       "reference varied, first at 1" = function(d) .dep_edge(1, d))
     do.call(rbind, lapply(names(paths), function(nm) {
-      rr <- .roots(paths[[nm]]$f, lo = paths[[nm]]$lo)
+      rr <- .dp_roots(paths[[nm]]$f, lo = paths[[nm]]$lo)
       r <- rr$roots
       st <- rr$status
       if (nm == "opposite directions") {
@@ -355,11 +341,11 @@ dp_sensitivity <- function(x,
       # bounds of the contrast include zero
       dtip <- NA_real_
       if (measure == "ever") {
-        if (isTRUE(dep1)) dtip <- 1 else {
-          rd <- .roots(dep_paths[[nm]], lo = paths[[nm]]$lo)$roots
-          if (nm == "opposite directions") rd <- rd[rd > 1]
-          if (length(rd)) dtip <- rd[which.min(abs(log(rd)))]
-        }
+        lo_nm <- if (nm == "opposite directions") 0 else -12
+        dtip <- .dp_first_hit(function(d) {
+          e <- dep_paths[[nm]](d)
+          !is.na(e) && (if (s > 0) e <= 0 else e >= 0)
+        }, lo = lo_nm)
       }
       data.frame(comparison = cm$label, path = nm, status = st,
                  tipping_delta = if (length(r)) r else NA_real_,
@@ -477,4 +463,47 @@ plot.dp_sensitivity <- function(x, comparison = NULL, ...) {
                     "Contrast by delta (black line: contrast = 0)" else
                     "Contrast by delta (no sign change in this range)") +
     .dp_theme()
+}
+
+
+.dp_roots <- function(fun, lo = -12, hi = 12, n = 481, tol = 1e-12) {
+  u <- seq(lo, hi, length.out = n)
+  v <- vapply(exp(u), fun, numeric(1))
+  ok <- !is.na(v)
+  if (!any(ok)) return(list(roots = numeric(0), status = "not computable"))
+  sg <- ifelse(abs(v) < tol, 0, sign(v))
+  if (all(sg[ok] == 0)) return(list(roots = numeric(0), status = "zero throughout range"))
+  nz <- which(ok & sg != 0)
+  out <- numeric(0)
+  if (length(nz) > 1L) for (k in seq_len(length(nz) - 1L)) {
+    i <- nz[k]; j <- nz[k + 1L]
+    if (sg[i] == sg[j]) next
+    if (j == i + 1L) {
+      out <- c(out, stats::uniroot(function(z) fun(exp(z)), c(u[i], u[j]), tol = 1e-9)$root)
+    } else {
+      out <- c(out, (u[i + 1L] + u[j - 1L]) / 2)   # run of zeros between them
+    }
+  }
+  list(roots = sort(unique(exp(out))),
+       status = if (length(out)) "crossing" else "no crossing in range")
+}
+
+# Nearest delta to 1 (on the log scale) at which pred() first holds,
+# searching outward from 1 over [lo, hi]; refined by bisection.
+.dp_first_hit <- function(pred, lo = -12, hi = 12, n = 481) {
+  best <- NA_real_
+  for (side in c(1, -1)) {
+    end <- if (side > 0) hi else lo
+    if ((side > 0 && end <= 0) || (side < 0 && end >= 0)) next
+    u <- seq(0, end, length.out = ceiling(n / 2))
+    h <- vapply(u, function(z) isTRUE(pred(exp(z))), logical(1))
+    k <- which(h)[1]
+    if (is.na(k)) next
+    if (k == 1L) return(1)
+    a <- u[k - 1L]; b <- u[k]
+    for (it in 1:60) { m <- (a + b) / 2; if (isTRUE(pred(exp(m)))) b <- m else a <- m }
+    z <- (a + b) / 2
+    if (is.na(best) || abs(z) < abs(log(best))) best <- exp(z)
+  }
+  best
 }

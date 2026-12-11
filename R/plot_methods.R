@@ -394,7 +394,7 @@ plot.dp_audit <- function(x, ...) {
     if (has_pw) {
       (p1 + p2) / (p3 + p4) +
         patchwork::plot_annotation(
-          title    = "Decision Infrastructure Audit",
+          title    = "Longitudinal Treatment Path Audit",
           subtitle = paste0(
             "H = ", round(x$entropy$entropy, 3),
             " bits  |  DRI = ", round(x$dri$DRI, 3),
@@ -410,7 +410,7 @@ plot.dp_audit <- function(x, ...) {
   } else {
     if (has_pw) {
       (p1 + p2) / p3 +
-        patchwork::plot_annotation(title = "Decision Infrastructure Audit")
+        patchwork::plot_annotation(title = "Longitudinal Treatment Path Audit")
     } else {
       p1
     }

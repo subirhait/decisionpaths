@@ -39,27 +39,43 @@
   gaps
 }
 
-# One group value per unit (first observed value). Warns if the group
-# variable is not constant within units.
+# One group value per unit: the first non-missing value in time order
+# (paths are sorted by id and time in dp_build()). A unit whose group is
+# missing at every row gets NA and is left out of group summaries. Warns if
+# the group variable is not constant within units or is missing for units.
 .dp_unit_group <- function(x, grp_var) {
   paths <- x$paths
   ids   <- unique(paths[[x$id_var]])
   if (is.null(grp_var) || is.na(grp_var) || !grp_var %in% names(paths)) {
     return(rep(NA, length(ids)))
   }
+  gv <- paths[[grp_var]]
+  if (all(is.na(gv))) {
+    cli::cli_warn("Group variable {.var {grp_var}} is missing for every row; no unit has a group.")
+    return(rep(NA, length(ids)))
+  }
   f <- factor(paths[[x$id_var]], levels = ids)
   n_vals <- vapply(
-    split(paths[[grp_var]], f),
+    split(gv, f),
     function(g) length(unique(g[!is.na(g)])),
     integer(1)
   )
   if (any(n_vals > 1L)) {
     cli::cli_warn(c(
       "!" = "{.var {grp_var}} varies within {sum(n_vals > 1L)} unit(s).",
-      "i" = "The first observed value is used for each unit."
+      "i" = "The first non-missing value is used for each unit (a baseline grouping)."
     ))
   }
-  paths[[grp_var]][!duplicated(paths[[x$id_var]])]
+  ok  <- !is.na(gv)
+  pos <- match(ids, paths[[x$id_var]][ok])
+  out <- gv[ok][pos]
+  if (anyNA(pos)) {
+    cli::cli_warn(c(
+      "!" = "{.var {grp_var}} is missing at every row for {sum(is.na(pos))} unit(s).",
+      "i" = "They are left out of group summaries."
+    ))
+  }
+  out
 }
 
 # Switching statistics for one unit's schedule-aligned decision vector g

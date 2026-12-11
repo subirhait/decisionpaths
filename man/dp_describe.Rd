@@ -27,8 +27,8 @@ unit.}
 (all of them unless \code{eligible} was given to \code{\link{dp_build}}).}
 \item{n_observed}{Number of at-risk waves with an observed decision.}
 \item{n_missing}{Number of at-risk waves without an observed decision.}
-\item{ever_status}{\code{"assigned"}, \code{"never"}, or
-\code{"unknown"}; see Details.}
+\item{ever_status}{\code{"assigned"}, \code{"never"},
+\code{"unknown"}, or \code{"not_at_risk"}; see Details.}
 \item{treatment_count}{Number of waves with decision = 1.}
 \item{dosage}{Proportion of non-missing waves with decision = 1.}
 \item{switching_rate}{Share of counted transitions in which the decision
@@ -60,10 +60,12 @@ has no observed transition and two runs of length 1.
 
 Whether a unit was ever assigned is classified as \code{"assigned"} (at
 least one observed decision = 1), \code{"never"} (every at-risk wave
-observed and all decisions 0), or \code{"unknown"} (no observed 1 but at
-least one missing at-risk wave). Waves where the unit was not at risk
-(see \code{eligible} in \code{\link{dp_build}}) do not make a unit
-unknown.
+observed and all decisions 0), \code{"unknown"} (no observed 1 but at
+least one missing at-risk wave), or \code{"not_at_risk"} (no at-risk wave
+at all). Waves where the unit was not at risk (see \code{eligible} in
+\code{\link{dp_build}}) do not make a unit unknown. Units that are not at
+risk in any wave are left out of every share of units in
+\code{\link{dp_equity}} and \code{\link{dp_sensitivity}}.
 }
 \examples{
 dat <- data.frame(

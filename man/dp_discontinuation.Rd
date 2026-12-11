@@ -72,7 +72,11 @@ they are counted in the attribute \code{n_uncertain_start}.
 
 With \eqn{d_t} discontinuations among \eqn{n_t} units still followed at
 time \eqn{t}, the share on treatment is \eqn{S_t = \prod_{s \le t}(1 -
-d_s / n_s)}, with Greenwood intervals on the log(-log) scale.
+d_s / n_s)}, with Greenwood intervals on the log(-log) scale. Where no
+unit is still followed (\eqn{n_t = 0}), \eqn{S_t} is not estimable and
+is \code{NA}, rather than carried forward: the data say nothing about
+persistence beyond the last period anyone was followed. A group with no
+starters therefore has \code{NA} throughout, not a persistence of 1.
 }
 \examples{
 dat <- data.frame(

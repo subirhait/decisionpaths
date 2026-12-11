@@ -14,6 +14,21 @@
 #' share of the followed days in the period (a period-level proportion of
 #' days covered). Every patient gets the same number of rows.
 #'
+#' \strong{A last period cut short by exit.} When exit falls inside a period,
+#' only its followed days are seen. With \code{partial_period =
+#' "observed_days"} (the default) the period is classified from those days,
+#' so \code{min_share} is a share of the followed days. That answers "was
+#' the patient treated while followed?". If the question is about the whole
+#' scheduled period and the exit was a loss to follow-up (\code{"missing"}
+#' exit type), the days after exit are unknown, not untreated: with
+#' \code{partial_period = "unknown_if_ambiguous"}, such a period is
+#' \code{treated = 1} if the followed days already meet the threshold,
+#' \code{0} if it could not be met even if every unfollowed day were
+#' treated, and \code{NA} (unknown, still at risk) otherwise. The threshold
+#' is then \code{min_days}, or \code{min_share} times the full period
+#' length. Exits of type \code{"not_at_risk"} are unaffected, since there
+#' the days after exit are not at risk.
+#'
 #' A \code{grace} period (a permissible gap) bridges short breaks between
 #' episodes of the same patient: episodes separated by at most
 #' \code{grace} untreated days are joined, and the days between them count
@@ -72,6 +87,9 @@
 #'   same patient before they count as separate. Default 0.
 #' @param missing_dates What to do with episodes whose start or stop is
 #'   missing: \code{"error"} (default) or \code{"unknown"}; see Details.
+#' @param partial_period How a period cut short by a loss to follow-up is
+#'   classified: \code{"observed_days"} (default) or
+#'   \code{"unknown_if_ambiguous"}; see Details.
 #'
 #' @return A data frame with one row per patient and period: the id, any
 #'   carried-over \code{followup} columns, \code{period} (1, 2, ...),
@@ -96,9 +114,11 @@ dp_from_episodes <- function(episodes, followup, id, start, stop,
                              min_share = NULL, n_periods = NULL,
                              after_exit = c("missing", "not_at_risk"),
                              exit_type = NULL, grace = 0,
-                             missing_dates = c("error", "unknown")) {
+                             missing_dates = c("error", "unknown"),
+                             partial_period = c("observed_days", "unknown_if_ambiguous")) {
   after_exit <- match.arg(after_exit)
   missing_dates <- match.arg(missing_dates)
+  partial_period <- match.arg(partial_period)
 
   episodes <- as.data.frame(episodes)
   followup <- as.data.frame(followup)
@@ -222,6 +242,17 @@ dp_from_episodes <- function(episodes, followup, id, start, stop,
   } else {
     as.integer(followed > 0 & treated_days / pmax(followed, 1) >= min_share)
   }
+  n_partial_unknown <- 0L
+  if (partial_period == "unknown_if_ambiguous") {
+    # periods cut short by a loss: judge against the full scheduled period
+    cut <- followed > 0 & followed < period & et[i] == "missing"
+    need <- if (is.null(min_share)) min_days else min_share * period
+    unfollowed <- period - followed
+    met    <- treated_days >= need
+    cannot <- treated_days + unfollowed < need
+    treated[cut] <- ifelse(met[cut], 1L, ifelse(cannot[cut], 0L, NA_integer_))
+    n_partial_unknown <- sum(cut & !met & !cannot)
+  }
   n_unknown_periods <- 0L
   if (nrow(inc) > 0L) {
     for (q in seq_len(nrow(inc))) {
@@ -247,5 +278,8 @@ dp_from_episodes <- function(episodes, followup, id, start, stop,
   out$days_treated  <- treated_days
   out$treated       <- treated
   out$eligible      <- eligible
+  if (n_partial_unknown > 0L) {
+    cli::cli_inform(c("i" = "{n_partial_unknown} period(s) cut short by a loss to follow-up could go either way and are coded unknown."))
+  }
   out
 }

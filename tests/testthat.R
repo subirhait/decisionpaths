@@ -9,3 +9,5 @@
 library(testthat)
 library(decisionpaths)
 
+
+test_check("decisionpaths")

@@ -138,7 +138,7 @@ dp_audit <- function(x, group = NULL, ci = FALSE, R = 999L, conf = 0.95,
 
 #' @export
 print.dp_audit <- function(x, ...) {
-  cli::cli_h1("Decision Infrastructure Audit")
+  cli::cli_h1("Longitudinal Treatment Path Audit")
 
   cli::cli_h2("Step 1 \u2014 Prevalence Over Time")
   print(x$prevalence, n = Inf)
@@ -165,7 +165,7 @@ print.dp_audit <- function(x, ...) {
 
 #' @export
 summary.dp_audit <- function(object, ...) {
-  cli::cli_h1("Decision Infrastructure Audit \u2014 Summary")
+  cli::cli_h1("Longitudinal Treatment Path Audit \u2014 Summary")
   cli::cli_ul(c(
     "Units        : {nrow(object$descriptors)}",
     "DRI          : {round(object$dri$DRI, 3)}",
